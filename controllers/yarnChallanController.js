@@ -62,11 +62,11 @@ exports.getAll = async (req, res) => {
       }
     }
 
-    const takeLimit = limit ? parseInt(limit) : (search ? undefined : 50);
+    const takeLimit = limit ? parseInt(limit) : undefined;
 
     const list = await prisma.yarnChallan.findMany({
       where,
-      take: takeLimit,
+      ...(takeLimit ? { take: takeLimit } : {}),
       include: {
         section: { select: { name: true } },
         style: { select: { style_no: true } },

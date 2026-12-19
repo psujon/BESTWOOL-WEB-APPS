@@ -7,7 +7,8 @@ function SearchableSelect({
   value,
   onChange,
   placeholder = 'Select...',
-  required = false
+  required = false,
+  disabled = false
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -38,14 +39,17 @@ function SearchableSelect({
       <div className="relative">
         <input
           type="text"
-          className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 pr-8 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors cursor-pointer"
+          className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 pr-8 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           placeholder={placeholder}
           value={isOpen ? searchTerm : (selectedOption ? selectedOption.label : '')}
+          disabled={disabled}
           onFocus={() => {
+            if (disabled) return;
             setIsOpen(true);
             setSearchTerm('');
           }}
           onChange={(e) => {
+            if (disabled) return;
             setSearchTerm(e.target.value);
             if (!isOpen) setIsOpen(true);
           }}
@@ -113,12 +117,14 @@ const getTodayDateString = () => {
 };
 
 export default function ProductionEntry({ token }) {
+  const [departments, setDepartments] = useState([]);
   const [sections, setSections] = useState([]);
   const [styles, setStyles] = useState([]);
   const [processes, setProcesses] = useState([]);
   const [employees, setEmployees] = useState([]);
 
   // Form Fields
+  const [departmentId, setDepartmentId] = useState('');
   const [sectionId, setSectionId] = useState('');
   const [styleId, setStyleId] = useState('');
   const [processId, setProcessId] = useState('');
@@ -132,11 +138,19 @@ export default function ProductionEntry({ token }) {
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
+    fetchDepartments();
     fetchSections();
-    fetchStyles();
-    fetchProcesses();
     fetchEmployees();
-  }, []);
+  }, [token]);
+
+  const fetchDepartments = () => {
+    fetch('http://localhost:5000/api/departments', {
+      headers: { 'Authorization': `Bearer ${token}` }
+    })
+      .then(res => res.json())
+      .then(data => setDepartments(Array.isArray(data) ? data : []))
+      .catch(err => console.error('Error fetching departments:', err));
+  };
 
   const fetchSections = () => {
     fetch('http://localhost:5000/api/sections', {
@@ -147,22 +161,39 @@ export default function ProductionEntry({ token }) {
       .catch(err => console.error('Error fetching sections:', err));
   };
 
-  const fetchStyles = () => {
-    fetch('http://localhost:5000/api/styles', {
+  // Load active processes (with Active styles) from Process table for the selected section
+  const fetchSectionProcesses = (secId) => {
+    if (!secId) {
+      setProcesses([]);
+      setStyles([]);
+      return;
+    }
+    fetch(`http://localhost:5000/api/processes?section_id=${secId}&status=Active&active_style_only=true`, {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
-      .then(data => setStyles(Array.isArray(data) ? data : []))
-      .catch(err => console.error('Error fetching styles:', err));
-  };
+      .then(data => {
+        const list = Array.isArray(data) ? data : [];
+        setProcesses(list);
 
-  const fetchProcesses = () => {
-    fetch('http://localhost:5000/api/processes', {
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
-      .then(res => res.json())
-      .then(data => setProcesses(Array.isArray(data) ? data : []))
-      .catch(err => console.error('Error fetching processes:', err));
+        // Extract unique Active styles available in this section from process table
+        const uniqueStyleMap = new Map();
+        list.forEach(p => {
+          if (p.style_id && p.style_no && !uniqueStyleMap.has(p.style_id)) {
+            uniqueStyleMap.set(p.style_id, {
+              id: p.style_id,
+              style_no: p.style_no,
+              buyer_name: p.buyer_name || ''
+            });
+          }
+        });
+        setStyles(Array.from(uniqueStyleMap.values()));
+      })
+      .catch(err => {
+        console.error('Error fetching section processes:', err);
+        setProcesses([]);
+        setStyles([]);
+      });
   };
 
   const fetchEmployees = () => {
@@ -180,10 +211,27 @@ export default function ProductionEntry({ token }) {
     return employees.filter(e => e.section_id === parseInt(secId));
   };
 
+  // Department Selection Handler
+  const handleDepartmentChange = (newDeptId) => {
+    setDepartmentId(newDeptId);
+    setSectionId('');
+    setStyleId('');
+    setProcessId('');
+    setProcesses([]);
+    setStyles([]);
+  };
+
+  // Department-wise section load (no default sections loaded until department selected)
+  const filteredSections = departmentId
+    ? sections.filter(s => String(s.department_id) === String(departmentId))
+    : [];
+
   // Section Selection Handler
   const handleSectionChange = (newSecId) => {
     setSectionId(newSecId);
+    setStyleId('');
     setProcessId('');
+    fetchSectionProcesses(newSecId);
 
     if (newSecId) {
       const secEmps = employees.filter(e => e.section_id === parseInt(newSecId));
@@ -346,10 +394,11 @@ export default function ProductionEntry({ token }) {
       });
   };
 
-  // Options formatting for SearchableSelect Style
+  // Options formatting for SearchableSelect Style (Section-wise Active styles from Process table)
   const styleOptions = styles?.map((st) => ({
     id: st.id,
-    label: st.style_no
+    label: st.style_no,
+    sublabel: ''
   })) || [];
 
   // Section + Style wise process load
@@ -369,17 +418,35 @@ export default function ProductionEntry({ token }) {
             প্রোডাকশন ব্যাচ ও ক্যাটাগরি নির্বাচন
           </h3>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-300 mb-1.5">ডিপার্টমেন্ট *</label>
+              <select
+                className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors"
+                value={departmentId}
+                onChange={(e) => handleDepartmentChange(e.target.value)}
+                required
+              >
+                <option value="">Select Department</option>
+                {departments?.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+
             <div>
               <label className="block text-xs font-medium text-slate-300 mb-1.5">সেকশন *</label>
               <select
-                className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors"
+                className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 value={sectionId}
                 onChange={(e) => handleSectionChange(e.target.value)}
                 required
+                disabled={!departmentId}
               >
-                <option value="">Select Section</option>
-                {sections?.map((s) => (
+                <option value="">
+                  {!departmentId ? 'Select department first' : 'Select Section'}
+                </option>
+                {filteredSections.map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
@@ -394,8 +461,9 @@ export default function ProductionEntry({ token }) {
                   setStyleId(selectedId);
                   setProcessId('');
                 }}
-                placeholder="Select Style..."
+                placeholder={!sectionId ? 'Select section first' : (styleOptions.length === 0 ? 'No active styles in this section' : 'Select Style...')}
                 required
+                disabled={!sectionId}
               />
             </div>
 

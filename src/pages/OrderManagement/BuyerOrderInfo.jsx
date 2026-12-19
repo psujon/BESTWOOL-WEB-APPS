@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { ShoppingBag, Edit, Trash2, XCircle, PlusCircle, RefreshCw, X, Search, ChevronDown, AlertCircle } from 'lucide-react';
+import { ShoppingBag, Edit, Trash2, XCircle, PlusCircle, RefreshCw, X, Search, ChevronDown, AlertCircle, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 function SearchableSelect({
@@ -108,7 +108,8 @@ export default function BuyerOrderInfo({ token }) {
   const [orders, setOrders] = useState([]);
   const [buyers, setBuyers] = useState([]);
   const [styles, setStyles] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
 
   // Form Fields (Section and Process removed as requested)
   const [buyerId, setBuyerId] = useState('');
@@ -118,9 +119,9 @@ export default function BuyerOrderInfo({ token }) {
   const [editingId, setEditingId] = useState(null);
   const [formError, setFormError] = useState('');
 
-  // Table Search State
+  // Table Filter & Search States
+  const [filterBuyer, setFilterBuyer] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeSearch, setActiveSearch] = useState('');
 
   // Modals state
   const [showIncreaseModal, setShowIncreaseModal] = useState(false);
@@ -132,10 +133,10 @@ export default function BuyerOrderInfo({ token }) {
   const [rewindingConfirmed, setRewindingConfirmed] = useState(true);
 
   useEffect(() => {
-    fetchOrders();
+    // Default data load is disabled; orders load only on explicit Search click
     fetchBuyers();
     fetchStyles();
-  }, []);
+  }, [token]);
 
   const fetchBuyers = () => {
     fetch('http://localhost:5000/api/buyers', {
@@ -147,7 +148,7 @@ export default function BuyerOrderInfo({ token }) {
   };
 
   const fetchStyles = () => {
-    fetch('http://localhost:5000/api/styles', {
+    fetch('http://localhost:5000/api/styles?status=Active', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -155,14 +156,19 @@ export default function BuyerOrderInfo({ token }) {
       .catch(err => console.error('Error fetching styles:', err));
   };
 
-  const fetchOrders = (search = '') => {
+  const fetchOrders = (
+    buyerVal = filterBuyer,
+    searchVal = searchQuery
+  ) => {
     setLoading(true);
-    let url = 'http://localhost:5000/api/buyer-orders';
-    if (search && search.trim() !== '') {
-      url += `?search=${encodeURIComponent(search.trim())}`;
-    } else {
-      url += '?limit=50';
-    }
+    setHasSearched(true);
+    const params = new URLSearchParams();
+    params.append('limit', '200');
+    if (buyerVal && String(buyerVal).trim() !== '') params.append('buyer_id', String(buyerVal).trim());
+    if (searchVal && searchVal.trim() !== '') params.append('search', searchVal.trim());
+
+    const qs = params.toString();
+    const url = `http://localhost:5000/api/buyer-orders${qs ? `?${qs}` : ''}`;
 
     fetch(url, {
       headers: { 'Authorization': `Bearer ${token}` }
@@ -180,20 +186,16 @@ export default function BuyerOrderInfo({ token }) {
 
   const handleSearchSubmit = (e) => {
     if (e) e.preventDefault();
-    const q = searchQuery.trim();
-    setActiveSearch(q);
-    fetchOrders(q);
-    if (q) {
-      toast.success(`"${q}" এর ফলাফল সরাসরি ডাটাবেজ থেকে ফেচ করা হয়েছে!`);
-    } else {
-      toast.success('ডাটাবেজ থেকে সর্বশেষ ৫০ টি রেকর্ড লোড করা হয়েছে!');
-    }
+    fetchOrders(filterBuyer, searchQuery);
+    toast.success('ডাটাবেজ থেকে বায়ার অর্ডার লোড করা হচ্ছে...', { id: 'buyer-order-search' });
   };
 
   const handleResetSearch = () => {
+    setFilterBuyer('');
     setSearchQuery('');
-    setActiveSearch('');
-    fetchOrders('');
+    setOrders([]);
+    setHasSearched(false);
+    toast.success('ফিল্টার রিসেট করা হয়েছে!');
   };
 
   const handleSubmit = (e) => {
@@ -249,7 +251,7 @@ export default function BuyerOrderInfo({ token }) {
           setEditingId(null);
           resetForm();
           setFormError('');
-          fetchOrders();
+          if (hasSearched) fetchOrders(filterBuyer, searchQuery);
         })
         .catch(err => {
           setFormError(err.message);
@@ -273,7 +275,7 @@ export default function BuyerOrderInfo({ token }) {
           toast.success('নতুন বায়ার অর্ডার সফলভাবে তৈরি করা হয়েছে!');
           resetForm();
           setFormError('');
-          fetchOrders();
+          if (hasSearched) fetchOrders(filterBuyer, searchQuery);
         })
         .catch(err => {
           setFormError(err.message);
@@ -310,7 +312,7 @@ export default function BuyerOrderInfo({ token }) {
       })
       .then(() => {
         toast.success('বায়ার অর্ডার সফলভাবে মুছে ফেলা হয়েছে!');
-        fetchOrders();
+        if (hasSearched) fetchOrders(filterBuyer, searchQuery);
       })
       .catch(err => toast.error(err.message));
   };
@@ -329,7 +331,7 @@ export default function BuyerOrderInfo({ token }) {
   )?.map((st) => ({
     id: st.id,
     label: st.style_no,
-    sublabel: st.buyer_name ? `(${st.buyer_name})` : ''
+    sublabel: ''
   })) || [];
 
   // Order Increase Handlers
@@ -513,48 +515,93 @@ export default function BuyerOrderInfo({ token }) {
 
         {/* Table Card */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#18223c]/75 backdrop-blur-md p-3.5 px-4 border border-white/6 rounded-2xl shadow-xl">
-            <div className="flex items-center gap-3">
-              <h3 className="text-base font-bold text-slate-100 whitespace-nowrap">বায়ার অর্ডার তালিকা</h3>
-              <span className="text-xs text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2.5 py-1 rounded-full font-medium">
-                {activeSearch ? `ডাটাবেজ ফলাফল: ${orders.length} টি` : `সর্বশেষ ৫০ টি রেকর্ড`}
-              </span>
+          <div className="bg-[#18223c]/75 backdrop-blur-md p-4 border border-white/6 rounded-2xl shadow-xl space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-white/5">
+              <div className="flex items-center gap-3">
+                <h3 className="text-base font-bold text-slate-100 whitespace-nowrap">বায়ার অর্ডার তালিকা</h3>
+                <span className="text-xs text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2.5 py-1 rounded-full font-medium">
+                  {!hasSearched
+                    ? 'ডাটা সার্চ পেন্ডিং'
+                    : orders.length >= 200
+                      ? `প্রাপ্ত রেকর্ড: ${orders.length} টি (সর্বোচ্চ ২০০)`
+                      : `প্রাপ্ত রেকর্ড: ${orders.length} টি`}
+                </span>
+              </div>
+              {(filterBuyer || searchQuery || hasSearched) && (
+                <button
+                  type="button"
+                  onClick={handleResetSearch}
+                  className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1.5 cursor-pointer transition-colors font-medium bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 rounded-xl border border-rose-500/20 self-start sm:self-auto"
+                >
+                  <RotateCcw size={12} />
+                  <span>ফিল্টার রিসেট</span>
+                </button>
+              )}
             </div>
 
-            {/* Direct Database Search Option with Search Button */}
-            <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="relative flex-1 sm:w-60">
+            {/* Filter-wise Search Bar */}
+            <form onSubmit={handleSearchSubmit} className="flex flex-wrap items-center gap-2">
+              {/* Buyer Filter */}
+              <div className="relative flex items-center bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs shrink-0 hover:border-sky-500/40 transition-colors">
+                <select
+                  value={filterBuyer}
+                  onChange={(e) => setFilterBuyer(e.target.value)}
+                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none max-w-[160px] truncate"
+                  title="বায়ার ফিল্টার করুন"
+                >
+                  <option value="" className="bg-[#131b2e] text-slate-300">সকল বায়ার</option>
+                  {buyers?.map((b) => (
+                    <option key={b.id} value={b.id} className="bg-[#131b2e] text-slate-100">
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={12} className="text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+              </div>
+
+              {/* Search Input */}
+              <div className="relative flex-1 min-w-[160px]">
                 <input
                   type="text"
-                  className="w-full bg-[#0b0f19]/70 border border-white/10 rounded-xl py-1.5 pl-9 pr-8 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-all placeholder:text-slate-500"
+                  className="w-full bg-[#0b0f19]/70 border border-white/10 rounded-xl py-1.5 pl-8 pr-7 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-all placeholder:text-slate-500"
                   placeholder="বায়ার, স্টাইল নম্বর দিয়ে সার্চ..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 {searchQuery && (
                   <button
                     type="button"
-                    onClick={handleResetSearch}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-400 transition-colors p-0.5 cursor-pointer"
-                    title="সার্চ রিসেট করুন"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-400 transition-colors p-0.5 cursor-pointer"
+                    title="সার্চ ক্লিয়ার করুন"
                   >
-                    <XCircle size={14} />
+                    <X size={12} />
                   </button>
                 )}
               </div>
+
+              {/* Search Button */}
               <button
                 type="submit"
-                className="bg-sky-500 hover:bg-sky-400 text-white font-medium px-3.5 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 shadow-md shadow-sky-500/20"
+                disabled={loading}
+                className="bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 disabled:opacity-60 text-white font-semibold px-3.5 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 shadow-md shadow-sky-500/20"
               >
-                <Search size={14} />
-                <span>সার্চ</span>
+                {loading ? (
+                  <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <Search size={13} />
+                )}
+                <span>{loading ? 'লোড হচ্ছে...' : 'সার্চ'}</span>
               </button>
             </form>
           </div>
 
           {loading ? (
-            <div className="text-slate-400 p-4">ডাটাবেজ থেকে লোড হচ্ছে...</div>
+            <div className="flex flex-col items-center justify-center p-12 bg-[#18223c]/50 border border-white/6 rounded-2xl text-slate-400 gap-2.5 shadow-xl">
+              <div className="w-7 h-7 border-2 border-sky-400/20 border-t-sky-400 rounded-full animate-spin" />
+              <span className="text-xs">ডাটাবেজ থেকে বায়ার অর্ডার লোড করা হচ্ছে...</span>
+            </div>
           ) : (
             <div className="border border-white/6 rounded-2xl overflow-hidden bg-[#18223c]/75 backdrop-blur-md overflow-x-auto shadow-xl">
               <table className="w-full border-collapse text-left text-sm">
@@ -571,17 +618,35 @@ export default function BuyerOrderInfo({ token }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/6">
-                  {orders.length === 0 ? (
+                  {!hasSearched ? (
+                    <tr>
+                      <td colSpan="8" className="text-center py-14 text-slate-400">
+                        <div className="flex flex-col items-center justify-center gap-3">
+                          <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400 shadow-lg shadow-sky-500/5">
+                            <Search size={22} />
+                          </div>
+                          <div className="space-y-1">
+                            <div className="text-sm font-semibold text-slate-200">
+                              বায়ার অর্ডার তালিকা দেখতে ফিল্টার নির্বাচন করে সার্চ করুন
+                            </div>
+                            <div className="text-xs text-slate-500 max-w-md mx-auto">
+                              ডিফল্ট ডাটা লোড বন্ধ রাখা হয়েছে। বায়ার বা স্টাইল নম্বর দিয়ে 'সার্চ' বাটনে ক্লিক করলে সর্বোচ্চ ২০০টি রেকর্ড লোড হবে।
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : orders.length === 0 ? (
                     <tr>
                       <td colSpan="8" className="text-center py-10 text-slate-400 space-y-2">
                         <div>কোন বায়ার অর্ডার খুঁজে পাওয়া যায়নি</div>
-                        {activeSearch && (
+                        {(filterBuyer || searchQuery) && (
                           <button
                             type="button"
                             onClick={handleResetSearch}
                             className="text-xs text-sky-400 hover:underline cursor-pointer font-medium"
                           >
-                            সার্চ রিসেট করুন
+                            ফিল্টার রিসেট করুন
                           </button>
                         )}
                       </td>

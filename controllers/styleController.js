@@ -2,8 +2,16 @@ const { prisma } = require('../db');
 
 exports.getAll = async (req, res) => {
   try {
-    const { search, limit } = req.query;
+    const { search, limit, buyer_id, status } = req.query;
     const where = {};
+
+    if (buyer_id && buyer_id.trim() !== '') {
+      where.buyer_id = parseInt(buyer_id);
+    }
+
+    if (status && status.trim() !== '') {
+      where.status = status.trim();
+    }
 
     if (search && search.trim() !== '') {
       const q = search.trim();
@@ -14,11 +22,11 @@ exports.getAll = async (req, res) => {
       ];
     }
 
-    const takeLimit = limit ? parseInt(limit) : (search ? undefined : 50);
+    const takeLimit = limit ? parseInt(limit) : undefined;
 
     const styles = await prisma.style.findMany({
       where,
-      take: takeLimit,
+      ...(takeLimit ? { take: takeLimit } : {}),
       include: { buyer: { select: { name: true } } },
       orderBy: { id: 'desc' }
     });

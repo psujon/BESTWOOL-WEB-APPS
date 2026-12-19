@@ -2,8 +2,34 @@ const { prisma } = require('../db');
 
 exports.getAll = async (req, res) => {
   try {
-    const { search, limit } = req.query;
+    const { search, limit, department_id, section_id, buyer_id, style_id, type, status, active_style_only } = req.query;
     const where = {};
+
+    if (section_id && section_id.trim() !== '') {
+      where.section_id = parseInt(section_id);
+    } else if (department_id && department_id.trim() !== '') {
+      where.section = { department_id: parseInt(department_id) };
+    }
+
+    if (buyer_id && buyer_id.trim() !== '') {
+      where.buyer_id = parseInt(buyer_id);
+    }
+
+    if (style_id && style_id.trim() !== '') {
+      where.style_id = parseInt(style_id);
+    }
+
+    if (type && type.trim() !== '') {
+      where.type = type.trim();
+    }
+
+    if (status && status.trim() !== '') {
+      where.status = status.trim();
+    }
+
+    if (active_style_only === 'true' || active_style_only === '1') {
+      where.style = { status: 'Active' };
+    }
 
     if (search && search.trim() !== '') {
       const q = search.trim();
@@ -17,11 +43,11 @@ exports.getAll = async (req, res) => {
       ];
     }
 
-    const takeLimit = limit ? parseInt(limit) : (search ? undefined : 50);
+    const takeLimit = limit ? parseInt(limit) : undefined;
 
     const list = await prisma.process.findMany({
       where,
-      take: takeLimit,
+      ...(takeLimit ? { take: takeLimit } : {}),
       include: {
         section: { select: { name: true } },
         buyer: { select: { name: true } },
@@ -49,9 +75,21 @@ exports.create = async (req, res) => {
   const userId = req.user ? req.user.id : null;
   try {
     const sId = parseInt(section_id);
-    const bId = parseInt(buyer_id);
     const stId = parseInt(style_id);
     const pName = (process_name || '').trim();
+
+    // Automatically resolve buyer_id from the selected style
+    let bId = buyer_id ? parseInt(buyer_id) : null;
+    if (!bId || isNaN(bId)) {
+      const styleRecord = await prisma.style.findUnique({
+        where: { id: stId },
+        select: { buyer_id: true }
+      });
+      if (!styleRecord) {
+        return res.status(400).json({ message: 'নির্বাচিত স্টাইলটি ডাটাবেজে পাওয়া যায়নি!' });
+      }
+      bId = styleRecord.buyer_id;
+    }
 
     // Check for duplicate process entry
     const existingList = await prisma.process.findMany({
@@ -97,9 +135,21 @@ exports.update = async (req, res) => {
   try {
     const procId = parseInt(id);
     const sId = parseInt(section_id);
-    const bId = parseInt(buyer_id);
     const stId = parseInt(style_id);
     const pName = (process_name || '').trim();
+
+    // Automatically resolve buyer_id from the selected style
+    let bId = buyer_id ? parseInt(buyer_id) : null;
+    if (!bId || isNaN(bId)) {
+      const styleRecord = await prisma.style.findUnique({
+        where: { id: stId },
+        select: { buyer_id: true }
+      });
+      if (!styleRecord) {
+        return res.status(400).json({ message: 'নির্বাচিত স্টাইলটি ডাটাবেজে পাওয়া যায়নি!' });
+      }
+      bId = styleRecord.buyer_id;
+    }
 
     // Check for duplicate process entry excluding current record
     const existingList = await prisma.process.findMany({

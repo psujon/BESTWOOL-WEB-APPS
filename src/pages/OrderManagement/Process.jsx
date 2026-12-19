@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { GitBranch, Edit, Trash2, XCircle, Search, ChevronDown, X, AlertCircle } from 'lucide-react';
+import { GitBranch, Edit, Trash2, XCircle, Search, ChevronDown, X, AlertCircle, RotateCcw } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 function SearchableSelect({
@@ -106,12 +106,15 @@ function SearchableSelect({
 
 export default function Process({ token }) {
   const [processes, setProcesses] = useState([]);
+  const [departments, setDepartments] = useState([]);
   const [sections, setSections] = useState([]);
   const [buyers, setBuyers] = useState([]);
   const [styles, setStyles] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
+  const [hasSearched, setHasSearched] = useState(false);
 
   // Form Fields
+  const [departmentId, setDepartmentId] = useState('');
   const [sectionId, setSectionId] = useState('');
   const [buyerId, setBuyerId] = useState('');
   const [styleId, setStyleId] = useState('');
@@ -119,17 +122,40 @@ export default function Process({ token }) {
   const [type, setType] = useState('complete');
   const [status, setStatus] = useState('Active');
 
+  const formFilteredSections = departmentId
+    ? sections.filter(s => String(s.department_id) === String(departmentId))
+    : [];
+
   const [editingId, setEditingId] = useState(null);
   const [formError, setFormError] = useState('');
+
+  // Table Filter States
+  const [filterDepartment, setFilterDepartment] = useState('');
+  const [filterSection, setFilterSection] = useState('');
+  const [filterBuyer, setFilterBuyer] = useState('');
+  const [filterType, setFilterType] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [activeSearch, setActiveSearch] = useState('');
+
+  const filteredSections = filterDepartment
+    ? sections.filter(s => String(s.department_id) === String(filterDepartment))
+    : sections;
 
   useEffect(() => {
-    fetchProcesses();
+    // Auto data load is disabled; processes load only on explicit Search click
+    fetchDepartments();
     fetchSections();
     fetchBuyers();
     fetchStyles();
-  }, []);
+  }, [token]);
+
+  const fetchDepartments = () => {
+    fetch('http://localhost:5000/api/departments', {
+      headers: { 'Authorization': `Bearer ${token}` }
+    })
+      .then(res => res.json())
+      .then(data => setDepartments(Array.isArray(data) ? data : []))
+      .catch(err => console.error('Error fetching departments:', err));
+  };
 
   const fetchSections = () => {
     fetch('http://localhost:5000/api/sections', {
@@ -150,7 +176,7 @@ export default function Process({ token }) {
   };
 
   const fetchStyles = () => {
-    fetch('http://localhost:5000/api/styles', {
+    fetch('http://localhost:5000/api/styles?status=Active', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -158,14 +184,25 @@ export default function Process({ token }) {
       .catch(err => console.error('Error fetching styles:', err));
   };
 
-  const fetchProcesses = (search = '') => {
+  const fetchProcesses = (
+    deptVal = filterDepartment,
+    secVal = filterSection,
+    buyerVal = filterBuyer,
+    typeVal = filterType,
+    searchVal = searchQuery
+  ) => {
     setLoading(true);
-    let url = 'http://localhost:5000/api/processes';
-    if (search && search.trim() !== '') {
-      url += `?search=${encodeURIComponent(search.trim())}`;
-    } else {
-      url += '?limit=50';
-    }
+    setHasSearched(true);
+    const params = new URLSearchParams();
+    params.append('limit', '200');
+    if (deptVal && String(deptVal).trim() !== '') params.append('department_id', String(deptVal).trim());
+    if (secVal && String(secVal).trim() !== '') params.append('section_id', String(secVal).trim());
+    if (buyerVal && String(buyerVal).trim() !== '') params.append('buyer_id', String(buyerVal).trim());
+    if (typeVal && typeVal.trim() !== '') params.append('type', typeVal.trim());
+    if (searchVal && searchVal.trim() !== '') params.append('search', searchVal.trim());
+
+    const qs = params.toString();
+    const url = `http://localhost:5000/api/processes${qs ? `?${qs}` : ''}`;
 
     fetch(url, {
       headers: { 'Authorization': `Bearer ${token}` }
@@ -183,27 +220,26 @@ export default function Process({ token }) {
 
   const handleSearchSubmit = (e) => {
     if (e) e.preventDefault();
-    const q = searchQuery.trim();
-    setActiveSearch(q);
-    fetchProcesses(q);
-    if (q) {
-      toast.success(`"${q}" এর ফলাফল সরাসরি ডাটাবেজ থেকে ফেচ করা হয়েছে!`);
-    } else {
-      toast.success('ডাটাবেজ থেকে সর্বশেষ ৫০ টি রেকর্ড লোড করা হয়েছে!');
-    }
+    fetchProcesses(filterDepartment, filterSection, filterBuyer, filterType, searchQuery);
+    toast.success('ডাটাবেজ থেকে প্রসেস ডাটা লোড করা হচ্ছে...', { id: 'process-search' });
   };
 
   const handleResetSearch = () => {
+    setFilterDepartment('');
+    setFilterSection('');
+    setFilterBuyer('');
+    setFilterType('');
     setSearchQuery('');
-    setActiveSearch('');
-    fetchProcesses('');
+    setProcesses([]);
+    setHasSearched(false);
+    toast.success('ফিল্টার রিসেট করা হয়েছে!');
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setFormError('');
 
-    if (!sectionId || !buyerId || !styleId || !processName || !type) {
+    if (!sectionId || !styleId || !processName || !type) {
       const errMsg = 'অনুগ্রহ করে সকল বাধ্যতাবোধক ঘর (Required fields) পূরণ করুন!';
       setFormError(errMsg);
       toast.error(errMsg);
@@ -211,8 +247,9 @@ export default function Process({ token }) {
     }
 
     const sId = parseInt(sectionId);
-    const bId = parseInt(buyerId);
     const stId = parseInt(styleId);
+    const selectedStyle = styles.find((st) => String(st.id) === String(styleId));
+    const bId = selectedStyle?.buyer_id || (buyerId ? parseInt(buyerId) : null);
     const pName = processName.trim();
 
     const payload = {
@@ -254,6 +291,7 @@ export default function Process({ token }) {
         toast.success('নতুন প্রসেস সফলভাবে যুক্ত করা হয়েছে!');
       }
 
+      setDepartmentId('');
       setSectionId('');
       setBuyerId('');
       setStyleId('');
@@ -261,7 +299,9 @@ export default function Process({ token }) {
       setType('complete');
       setStatus('Active');
       setFormError('');
-      fetchProcesses(activeSearch);
+      if (hasSearched) {
+        fetchProcesses(filterDepartment, filterSection, filterBuyer, filterType, searchQuery);
+      }
     } catch (err) {
       setFormError(err.message);
       toast.error(err.message);
@@ -271,6 +311,8 @@ export default function Process({ token }) {
   const handleEdit = (proc) => {
     setEditingId(proc.id);
     setFormError('');
+    const matchedSec = sections.find(s => String(s.id) === String(proc.section_id));
+    setDepartmentId(matchedSec?.department_id || '');
     setSectionId(proc.section_id || '');
     setBuyerId(proc.buyer_id || '');
     setStyleId(proc.style_id || '');
@@ -282,6 +324,7 @@ export default function Process({ token }) {
   const handleCancelEdit = () => {
     setEditingId(null);
     setFormError('');
+    setDepartmentId('');
     setSectionId('');
     setBuyerId('');
     setStyleId('');
@@ -303,7 +346,9 @@ export default function Process({ token }) {
         })
         .then(() => {
           toast.success('প্রসেস রেকর্ড সফলভাবে ডিলিট করা হয়েছে!');
-          fetchProcesses(activeSearch);
+          if (hasSearched) {
+            fetchProcesses(filterDepartment, filterSection, filterBuyer, filterType, searchQuery);
+          }
           if (editingId === id) {
             handleCancelEdit();
           }
@@ -339,7 +384,7 @@ export default function Process({ token }) {
   const styleOptions = styles?.map((st) => ({
     id: st.id,
     label: st.style_no,
-    sublabel: st.buyer_name ? `(${st.buyer_name})` : ''
+    sublabel: ''
   })) || [];
 
   const buyerOptions = buyers?.map((b) => ({
@@ -366,50 +411,64 @@ export default function Process({ token }) {
           )}
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-300 mb-1.5">সেকশন (Section) *</label>
+              <label className="block text-sm font-medium text-slate-300 mb-1.5">ডিপার্টমেন্ট (Department) *</label>
               <select
                 className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors"
+                value={departmentId}
+                onChange={(e) => {
+                  setDepartmentId(e.target.value);
+                  setSectionId('');
+                }}
+                required
+              >
+                <option value="">Select Department</option>
+                {departments?.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-1.5">সেকশন (Section) *</label>
+              <select
+                className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 value={sectionId}
                 onChange={(e) => setSectionId(e.target.value)}
                 required
+                disabled={!departmentId}
               >
-                <option value="">Select Section</option>
-                {sections?.map((s) => (
+                <option value="">
+                  {!departmentId ? 'First select a department' : 'Select Section'}
+                </option>
+                {formFilteredSections?.map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-300 mb-1.5">বায়ার *</label>
-              <SearchableSelect
-                options={buyerOptions}
-                value={buyerId}
-                onChange={(selectedId) => setBuyerId(selectedId)}
-                placeholder="Select Buyer..."
-                required
-              />
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium text-slate-300 mb-1.5">স্টাইল নম্বর *</label>
+              <label className="block text-sm font-medium text-slate-300 mb-1.5">স্টাইল (Style) *</label>
               <SearchableSelect
                 options={styleOptions}
                 value={styleId}
-                onChange={(selectedId) => setStyleId(selectedId)}
-                placeholder="Select Style..."
+                onChange={(selectedId) => {
+                  setStyleId(selectedId);
+                  const matchedStyle = styles.find((st) => String(st.id) === String(selectedId));
+                  setBuyerId(matchedStyle ? matchedStyle.buyer_id : '');
+                }}
+                placeholder="Select Active Style..."
                 required
               />
             </div>
 
             <div>
-              <label className="block text-sm font-medium text-slate-300 mb-1.5">প্রসেস এর নাম *</label>
+              <label className="block text-sm font-medium text-slate-300 mb-1.5">প্রসেস (Process) *</label>
               <input
                 type="text"
                 className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors"
                 value={processName}
                 onChange={(e) => setProcessName(e.target.value)}
-                placeholder="Knitting / Link / Washing"
+                placeholder=""
                 required
               />
             </div>
@@ -459,48 +518,147 @@ export default function Process({ token }) {
 
         {/* Process list */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#18223c]/75 backdrop-blur-md p-3.5 px-4 border border-white/6 rounded-2xl shadow-xl">
-            <div className="flex items-center gap-3">
-              <h3 className="text-base font-bold text-slate-100 whitespace-nowrap">প্রসেস তালিকা</h3>
-              <span className="text-xs text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2.5 py-1 rounded-full font-medium">
-                {activeSearch ? `ডাটাবেজ ফলাফল: ${processes.length} টি` : `সর্বশেষ ৫০ টি রেকর্ড`}
-              </span>
+          <div className="bg-[#18223c]/75 backdrop-blur-md p-4 border border-white/6 rounded-2xl shadow-xl space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-white/5">
+              <div className="flex items-center gap-3">
+                <h3 className="text-base font-bold text-slate-100 whitespace-nowrap">প্রসেস তালিকা</h3>
+                <span className="text-xs text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2.5 py-1 rounded-full font-medium">
+                  {!hasSearched
+                    ? 'ডাটা সার্চ পেন্ডিং'
+                    : processes.length >= 200
+                      ? `প্রাপ্ত রেকর্ড: ${processes.length} টি (সর্বোচ্চ ২০০)`
+                      : `প্রাপ্ত রেকর্ড: ${processes.length} টি`}
+                </span>
+              </div>
+              {(filterDepartment || filterSection || filterBuyer || filterType || searchQuery || hasSearched) && (
+                <button
+                  type="button"
+                  onClick={handleResetSearch}
+                  className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1.5 cursor-pointer transition-colors font-medium bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1 rounded-xl border border-rose-500/20 self-start sm:self-auto"
+                >
+                  <RotateCcw size={12} />
+                  <span>ফিল্টার রিসেট</span>
+                </button>
+              )}
             </div>
 
-            {/* Direct Database Search Option with Search Button */}
-            <form onSubmit={handleSearchSubmit} className="flex items-center gap-2 w-full sm:w-auto">
-              <div className="relative flex-1 sm:w-60">
+            {/* Filter-wise Search Bar */}
+            <form onSubmit={handleSearchSubmit} className="flex flex-wrap items-center gap-2">
+              {/* Department Filter */}
+              <div className="relative flex items-center bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs shrink-0 hover:border-sky-500/40 transition-colors">
+                <select
+                  value={filterDepartment}
+                  onChange={(e) => {
+                    setFilterDepartment(e.target.value);
+                    setFilterSection('');
+                  }}
+                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none max-w-[140px] truncate"
+                  title="ডিপার্টমেন্ট ফিল্টার করুন"
+                >
+                  <option value="" className="bg-[#131b2e] text-slate-300">সকল ডিপার্টমেন্ট</option>
+                  {departments?.map((d) => (
+                    <option key={d.id} value={d.id} className="bg-[#131b2e] text-slate-100">
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={12} className="text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+              </div>
+
+              {/* Section Filter (Filtered by Department) */}
+              <div className="relative flex items-center bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs shrink-0 hover:border-sky-500/40 transition-colors">
+                <select
+                  value={filterSection}
+                  onChange={(e) => setFilterSection(e.target.value)}
+                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none max-w-[130px] truncate"
+                  title="সেকশন ফিল্টার করুন"
+                >
+                  <option value="" className="bg-[#131b2e] text-slate-300">সকল সেকশন</option>
+                  {filteredSections?.map((s) => (
+                    <option key={s.id} value={s.id} className="bg-[#131b2e] text-slate-100">
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={12} className="text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+              </div>
+
+              {/* Buyer Filter */}
+              <div className="relative flex items-center bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs shrink-0 hover:border-sky-500/40 transition-colors">
+                <select
+                  value={filterBuyer}
+                  onChange={(e) => setFilterBuyer(e.target.value)}
+                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none max-w-[140px] truncate"
+                  title="বায়ার ফিল্টার করুন"
+                >
+                  <option value="" className="bg-[#131b2e] text-slate-300">সকল বায়ার</option>
+                  {buyers?.map((b) => (
+                    <option key={b.id} value={b.id} className="bg-[#131b2e] text-slate-100">
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={12} className="text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+              </div>
+
+              {/* Type Filter */}
+              <div className="relative flex items-center bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs shrink-0 hover:border-sky-500/40 transition-colors">
+                <select
+                  value={filterType}
+                  onChange={(e) => setFilterType(e.target.value)}
+                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none"
+                  title="টাইপ ফিল্টার করুন"
+                >
+                  <option value="" className="bg-[#131b2e] text-slate-300">সকল টাইপ</option>
+                  <option value="complete" className="bg-[#131b2e] text-slate-100">Complete</option>
+                  <option value="incomplete" className="bg-[#131b2e] text-slate-100">Incomplete</option>
+                </select>
+                <ChevronDown size={12} className="text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+              </div>
+
+              {/* Search Input */}
+              <div className="relative flex-1 min-w-[160px]">
                 <input
                   type="text"
-                  className="w-full bg-[#0b0f19]/70 border border-white/10 rounded-xl py-1.5 pl-9 pr-8 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-all placeholder:text-slate-500"
-                  placeholder="প্রসেস, সেকশন, বায়ার, স্টাইল বা টাইপ..."
+                  className="w-full bg-[#0b0f19]/70 border border-white/10 rounded-xl py-1.5 pl-8 pr-7 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-all placeholder:text-slate-500"
+                  placeholder="প্রসেস, স্টাইল, বায়ার..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                 />
-                <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+                <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
                 {searchQuery && (
                   <button
                     type="button"
-                    onClick={handleResetSearch}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-400 transition-colors p-0.5 cursor-pointer"
-                    title="সার্চ রিসেট করুন"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-400 transition-colors p-0.5 cursor-pointer"
+                    title="সার্চ ক্লিয়ার করুন"
                   >
-                    <XCircle size={14} />
+                    <X size={12} />
                   </button>
                 )}
               </div>
+
+              {/* Search Button */}
               <button
                 type="submit"
-                className="bg-sky-500 hover:bg-sky-400 text-white font-medium px-3.5 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 shadow-md shadow-sky-500/20"
+                disabled={loading}
+                className="bg-gradient-to-r from-sky-500 to-blue-600 hover:from-sky-400 hover:to-blue-500 disabled:opacity-60 text-white font-semibold px-3.5 py-1.5 rounded-xl text-xs flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 shadow-md shadow-sky-500/20"
               >
-                <Search size={14} />
-                <span>সার্চ</span>
+                {loading ? (
+                  <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                ) : (
+                  <Search size={13} />
+                )}
+                <span>{loading ? 'লোড হচ্ছে...' : 'সার্চ'}</span>
               </button>
             </form>
           </div>
 
           {loading ? (
-            <div className="text-slate-400 p-4">ডাটাবেজ থেকে লোড হচ্ছে...</div>
+            <div className="flex flex-col items-center justify-center p-12 bg-[#18223c]/50 border border-white/6 rounded-2xl text-slate-400 gap-2.5 shadow-xl">
+              <div className="w-7 h-7 border-2 border-sky-400/20 border-t-sky-400 rounded-full animate-spin" />
+              <span className="text-xs">ডাটাবেজ থেকে প্রসেস লোড করা হচ্ছে...</span>
+            </div>
           ) : (
             <div className="border border-white/6 rounded-2xl overflow-hidden bg-[#18223c]/75 backdrop-blur-md overflow-x-auto shadow-xl">
               <table className="w-full border-collapse text-left text-sm">
@@ -517,17 +675,35 @@ export default function Process({ token }) {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/6">
-                  {processes.length === 0 ? (
+                  {!hasSearched ? (
+                    <tr>
+                      <td colSpan="8" className="text-center py-14 text-slate-400">
+                        <div className="flex flex-col items-center justify-center gap-3">
+                          <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400 shadow-lg shadow-sky-500/5">
+                            <Search size={22} />
+                          </div>
+                          <div className="space-y-1">
+                            <div className="text-sm font-semibold text-slate-200">
+                              প্রসেস তালিকা দেখতে ফিল্টার নির্বাচন করে সার্চ করুন
+                            </div>
+                            <div className="text-xs text-slate-500 max-w-md mx-auto">
+                              অটো ডাটা লোড বন্ধ রাখা হয়েছে। সেকশন, বায়ার, টাইপ বা প্রসেস/স্টাইল নম্বর লিখে 'সার্চ' বাটনে ক্লিক করলে সর্বোচ্চ ২০০টি রেকর্ড লোড হবে।
+                            </div>
+                          </div>
+                        </div>
+                      </td>
+                    </tr>
+                  ) : processes.length === 0 ? (
                     <tr>
                       <td colSpan="8" className="text-center py-10 text-slate-400 space-y-2">
                         <div>কোন প্রসেস রেকর্ড খুঁজে পাওয়া যায়নি</div>
-                        {activeSearch && (
+                        {(filterDepartment || filterSection || filterBuyer || filterType || searchQuery) && (
                           <button
                             type="button"
                             onClick={handleResetSearch}
                             className="text-xs text-sky-400 hover:underline cursor-pointer font-medium"
                           >
-                            সার্চ রিসেট করুন
+                            ফিল্টার রিসেট করুন
                           </button>
                         )}
                       </td>
