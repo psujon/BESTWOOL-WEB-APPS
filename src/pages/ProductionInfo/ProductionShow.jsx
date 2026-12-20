@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { RefreshCw, BarChart2, Filter, Search, RotateCcw, Edit, Trash2, Check, XCircle, Calendar, ChevronDown, X } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useUnit } from '../../context/UnitContext';
 
 function SearchableSelect({
   options = [],
@@ -131,6 +132,7 @@ const getTodayDateString = () => {
 };
 
 export default function ProductionShow({ token }) {
+  const { selectedUnitId } = useUnit();
   const [productionList, setProductionList] = useState([]);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
@@ -157,8 +159,21 @@ export default function ProductionShow({ token }) {
 
   useEffect(() => {
     fetchDropdownOptions();
-    fetchProductionList();
+    if (selectedUnitId && selectedUnitId !== 'ALL') {
+      fetchProductionList();
+    }
   }, [token]);
+
+  const ensureUnitSelected = () => {
+    if (!selectedUnitId || selectedUnitId === 'ALL') {
+      toast.error('ডাটা সার্চ করার আগে যে কোনো একটি ইউনিট সিলেক্ট করুন!', {
+        id: 'prod-show-unit-required',
+        duration: 4000
+      });
+      return false;
+    }
+    return true;
+  };
 
   const fetchDropdownOptions = () => {
     const headers = { 'Authorization': `Bearer ${token}` };
@@ -200,10 +215,12 @@ export default function ProductionShow({ token }) {
     if (toD) params.append('to_date', toD);
 
     const url = `http://localhost:5000/api/production?${params.toString()}`;
+    const headers = { 'Authorization': `Bearer ${token}` };
+    if (selectedUnitId && selectedUnitId !== 'ALL') {
+      headers['x-unit-id'] = selectedUnitId;
+    }
 
-    fetch(url, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
+    fetch(url, { headers })
       .then(res => res.json())
       .then(data => {
         setProductionList(Array.isArray(data) ? data : []);
@@ -218,6 +235,7 @@ export default function ProductionShow({ token }) {
 
   const handleSearchSubmit = (e) => {
     if (e) e.preventDefault();
+    if (!ensureUnitSelected()) return;
     fetchProductionList();
     toast.success('ফিল্টার অনুযায়ী নতুন ডাটা ফেচ করা হয়েছে!');
   };
@@ -232,15 +250,20 @@ export default function ProductionShow({ token }) {
     setFromDate(today);
     setToDate(today);
 
-    fetchProductionList({
-      searchSection: '',
-      searchBlock: '',
-      searchStyle: '',
-      searchProcess: '',
-      searchCardNo: '',
-      fromDate: today,
-      toDate: today
-    });
+    if (selectedUnitId && selectedUnitId !== 'ALL') {
+      fetchProductionList({
+        searchSection: '',
+        searchBlock: '',
+        searchStyle: '',
+        searchProcess: '',
+        searchCardNo: '',
+        fromDate: today,
+        toDate: today
+      });
+    } else {
+      setProductionList([]);
+      setHasSearched(false);
+    }
     toast.success('আজকের তারিখের ফিল্টার রিসেট করা হয়েছে!');
   };
 
@@ -334,7 +357,10 @@ export default function ProductionShow({ token }) {
           উৎপাদন বিবরণী রিপোর্ট ও ফিল্টার
         </h3>
         <button
-          onClick={() => fetchProductionList()}
+          onClick={() => {
+            if (!ensureUnitSelected()) return;
+            fetchProductionList();
+          }}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-white/6 rounded-lg text-slate-300 hover:bg-white/5 transition-colors cursor-pointer text-xs font-semibold"
         >
           <RefreshCw size={14} />
