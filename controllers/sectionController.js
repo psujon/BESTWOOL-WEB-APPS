@@ -9,7 +9,7 @@ exports.getAll = async (req, res) => {
           select: { id: true, name: true, code: true }
         }
       },
-      orderBy: { id: 'desc' }
+      orderBy: [{ name: 'asc' }, { id: 'asc' }]
     });
     res.json(sections);
   } catch (err) {

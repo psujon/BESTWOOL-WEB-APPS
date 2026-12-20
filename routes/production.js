@@ -5,6 +5,7 @@ const authenticateToken = require('../middlewares/auth');
 
 router.use(authenticateToken);
 
+router.get('/check-attendance', productionController.checkAttendance);
 router.get('/', productionController.getAll);
 router.post('/', productionController.create);
 router.put('/:id', productionController.updateQuantity);

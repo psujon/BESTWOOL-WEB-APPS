@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, lazy, Suspense } from 'react';
 import { Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
 import Login from './components/Login';
 import DashboardLayout from './components/DashboardLayout';
@@ -6,32 +6,48 @@ import { UnitProvider } from './context/UnitContext';
 import { Toaster } from 'react-hot-toast';
 
 
-// Subpages imports
-import Overview from './pages/Overview';
-import Buyer from './pages/OrderManagement/Buyer';
-import Style from './pages/OrderManagement/Style';
-import Process from './pages/OrderManagement/Process';
-import PieceRate from './pages/OrderManagement/PieceRate';
-import BuyerOrderInfo from './pages/OrderManagement/BuyerOrderInfo';
-import YarnChallan from './pages/OrderManagement/YarnChallan';
-import ProductionEntry from './pages/ProductionInfo/ProductionEntry';
-import ProductionShow from './pages/ProductionInfo/ProductionShow';
-import UserPage from './pages/Settings/User';
-import UserPermission from './pages/Settings/UserPermission';
-import ChangePassword from './pages/Settings/ChangePassword';
-import DatabaseBackup from './pages/DatabaseBackup';
-import Department from './pages/Settings/Department';
-import Section from './pages/Settings/Section';
-import Block from './pages/Settings/Block';
-import Unit from './pages/Settings/Unit';
-import Color from './pages/OrderManagement/Color';
-import CompanyProfile from './pages/Settings/CompanyProfile';
-import EmployeeInfo from './pages/OrderManagement/EmployeeInfo';
-import PendingBuyerOrder from './pages/PendingApproval/PendingBuyerOrder';
-import PendingRewinding from './pages/PendingApproval/PendingRewinding';
-import PendingProduction from './pages/PendingApproval/PendingProduction';
-import ReportPage from './pages/Reports/ReportPage';
-import SalaryProcess from './pages/Salary/SalaryProcess';
+// Lazy-loaded dashboard subpages (route-level code splitting)
+const Overview = lazy(() => import('./pages/Overview'));
+const Buyer = lazy(() => import('./pages/OrderManagement/Buyer'));
+const Style = lazy(() => import('./pages/OrderManagement/Style'));
+const Process = lazy(() => import('./pages/OrderManagement/Process'));
+const PieceRate = lazy(() => import('./pages/OrderManagement/PieceRate'));
+const BuyerOrderInfo = lazy(() => import('./pages/OrderManagement/BuyerOrderInfo'));
+const YarnChallan = lazy(() => import('./pages/OrderManagement/YarnChallan'));
+const ProductionEntry = lazy(() => import('./pages/ProductionInfo/ProductionEntry'));
+const ProductionShow = lazy(() => import('./pages/ProductionInfo/ProductionShow'));
+const UserPage = lazy(() => import('./pages/Settings/User'));
+const UserPermission = lazy(() => import('./pages/Settings/UserPermission'));
+const ChangePassword = lazy(() => import('./pages/Settings/ChangePassword'));
+const DatabaseBackup = lazy(() => import('./pages/DatabaseBackup'));
+const Department = lazy(() => import('./pages/Settings/Department'));
+const Section = lazy(() => import('./pages/Settings/Section'));
+const Block = lazy(() => import('./pages/Settings/Block'));
+const Unit = lazy(() => import('./pages/Settings/Unit'));
+const Color = lazy(() => import('./pages/OrderManagement/Color'));
+const CompanyProfile = lazy(() => import('./pages/Settings/CompanyProfile'));
+const EmployeeInfo = lazy(() => import('./pages/OrderManagement/EmployeeInfo'));
+const PendingBuyerOrder = lazy(() => import('./pages/PendingApproval/PendingBuyerOrder'));
+const PendingRewinding = lazy(() => import('./pages/PendingApproval/PendingRewinding'));
+const PendingProduction = lazy(() => import('./pages/PendingApproval/PendingProduction'));
+const ReportPage = lazy(() => import('./pages/Reports/ReportPage'));
+const SalaryProcess = lazy(() => import('./pages/Salary/SalaryProcess'));
+
+function PageLoader() {
+  return (
+    <div style={{
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      minHeight: '320px',
+      color: '#94a3b8',
+      fontSize: '0.9rem',
+      fontFamily: 'sans-serif'
+    }}>
+      পেজ লোড হচ্ছে...
+    </div>
+  );
+}
 
 
 
@@ -138,6 +154,7 @@ export default function App() {
           }
         }} 
       />
+      <Suspense fallback={<PageLoader />}>
       <Routes>
 
       {/* Root Route Redirect */}
@@ -202,6 +219,7 @@ export default function App() {
       {/* Catch-all route to redirect back to home */}
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
     </>
   );
 }

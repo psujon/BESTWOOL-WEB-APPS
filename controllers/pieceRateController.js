@@ -2,12 +2,14 @@ const { prisma } = require('../db');
 
 exports.getAll = async (req, res) => {
   try {
-    const { month, year, date, start_date, end_date, search, section_id, style_id, process_id } = req.query;
+    const { month, year, date, start_date, end_date, search, department_id, section_id, style_id, process_id } = req.query;
     const where = {};
 
     // Specific filters
     if (section_id && section_id.trim() !== '') {
       where.section_id = parseInt(section_id);
+    } else if (department_id && department_id.trim() !== '') {
+      where.section = { department_id: parseInt(department_id) };
     }
 
     if (style_id && style_id.trim() !== '') {

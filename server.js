@@ -1,5 +1,6 @@
 const express = require('express');
 const cors = require('cors');
+const compression = require('compression');
 const path = require('path');
 require('dotenv').config();
 
@@ -7,6 +8,7 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(cors());
+app.use(compression());
 app.use(express.json({ limit: '5mb' }));
 
 // Logger Middleware
@@ -51,6 +53,8 @@ app.use('/api/salary', require('./routes/salary'));
 // --- Frontend Static Servicing in Production ---
 const distPath = path.join(__dirname, 'dist');
 app.use(express.static(distPath, {
+  maxAge: '1y',
+  immutable: true,
   setHeaders: (res, filePath) => {
     if (filePath.endsWith('.html')) {
       res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');

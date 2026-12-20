@@ -29,6 +29,7 @@ model Permission {
   can_view Boolean @default(true)
   user     User?   @relation(fields: [user_id], references: [id], onDelete: Cascade)
 
+  @@index([user_id, menu_key])
   @@map("permissions")
 }
 
@@ -63,6 +64,11 @@ model Production {
   unit            Unit?     @relation(fields: [unit_id], references: [id], onDelete: SetNull)
   employee        Employee  @relation(fields: [card_no_id], references: [id], onDelete: Cascade)
 
+  @@index([production_date])
+  @@index([unit_id, production_date])
+  @@index([section_id, production_date])
+  @@index([card_no_id, production_date])
+  @@index([style_id, process_id, production_date])
   @@map("production")
 }
 
@@ -97,6 +103,8 @@ model Style {
   productions        Production[]
   pendingProductions PendingProduction[]
 
+  @@index([style_no])
+  @@index([status])
   @@map("styles")
 }
 
@@ -159,6 +167,8 @@ model Process {
   productions        Production[]
   pendingProductions PendingProduction[]
 
+  @@index([section_id, style_id])
+  @@index([process_name])
   @@map("processes")
 }
 
@@ -179,6 +189,7 @@ model Color {
   productions        Production[]
   pendingProductions PendingProduction[]
 
+  @@index([section_id, style_id, process_id])
   @@map("colors")
 }
 
@@ -197,6 +208,8 @@ model PieceRate {
   process        Process   @relation(fields: [process_id], references: [id], onDelete: Cascade)
   color          Color?    @relation(fields: [color_id], references: [id], onDelete: Cascade)
 
+  @@index([section_id, style_id, process_id, effective_date])
+  @@index([effective_date])
   @@map("piece_rates")
 }
 
@@ -221,6 +234,8 @@ model BuyerOrder {
   orderIncreaseRequests OrderIncreaseRequest[]
   rewindingRequests     RewindingRequest[]
 
+  @@index([section_id, style_id, process_id])
+  @@index([unit_id, section_id])
   @@map("buyer_orders")
 }
 
@@ -243,6 +258,8 @@ model YarnChallan {
   color          Color?    @relation(fields: [color_id], references: [id], onDelete: Cascade)
   unit           Unit?     @relation(fields: [unit_id], references: [id], onDelete: SetNull)
 
+  @@index([challan_date])
+  @@index([section_id, style_id, process_id])
   @@map("yarn_challans")
 }
 
@@ -307,6 +324,9 @@ model Employee {
   pendingProductions PendingProduction[]
   salaryItems        SalaryItem[]
 
+  @@index([card_no])
+  @@index([status, section_id])
+  @@index([status, unit_id])
   @@map("employees")
 }
 
@@ -321,6 +341,7 @@ model OrderIncreaseRequest {
   approved_at       DateTime?
   buyerOrder        BuyerOrder @relation(fields: [buyer_order_id], references: [id], onDelete: Cascade)
 
+  @@index([status, requested_at])
   @@map("order_increase_requests")
 }
 
@@ -336,6 +357,7 @@ model RewindingRequest {
   approved_at        DateTime?
   buyerOrder         BuyerOrder @relation(fields: [buyer_order_id], references: [id], onDelete: Cascade)
 
+  @@index([status, requested_at])
   @@map("rewinding_requests")
 }
 
@@ -378,6 +400,9 @@ model PendingProduction {
   unit            Unit?     @relation(fields: [unit_id], references: [id], onDelete: SetNull)
   employee        Employee  @relation(fields: [card_no_id], references: [id], onDelete: Cascade)
 
+  @@index([status, production_date])
+  @@index([status, section_id])
+  @@index([status, unit_id])
   @@map("pending_productions")
 }
 
@@ -398,6 +423,8 @@ model SalaryBatch {
   block          Block?       @relation(fields: [block_id], references: [id], onDelete: SetNull)
   items          SalaryItem[]
 
+  @@index([section_id, block_id, start_date, end_date])
+  @@index([unit_id, start_date, end_date])
   @@map("salary_batches")
 }
 
@@ -419,5 +446,7 @@ model SalaryItem {
   batch            SalaryBatch @relation(fields: [batch_id], references: [id], onDelete: Cascade)
   employee         Employee    @relation(fields: [employee_id], references: [id], onDelete: Cascade)
 
+  @@index([batch_id, employee_id])
+  @@index([card_no])
   @@map("salary_items")
 }

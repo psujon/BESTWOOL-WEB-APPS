@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { DollarSign, Edit, Trash2, XCircle, Search, AlertCircle, ChevronDown, X, Calendar, RotateCcw, Zap, CheckCircle, Loader2, Sparkles, Building2, Layers, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useUnit } from '../../context/UnitContext';
 
 function SearchableSelect({
   options = [],
@@ -140,6 +141,7 @@ const formatMonthDisplay = (monthYearStr) => {
 };
 
 export default function PieceRate({ token }) {
+  const { selectedUnitId } = useUnit();
   const [rates, setRates] = useState([]);
   const [departments, setDepartments] = useState([]);
   const [sections, setSections] = useState([]);
@@ -149,6 +151,7 @@ export default function PieceRate({ token }) {
   const [hasSearched, setHasSearched] = useState(false);
 
   // Form Fields (left sidebar)
+  const [departmentId, setDepartmentId] = useState('');
   const [sectionId, setSectionId] = useState('');
   const [styleId, setStyleId] = useState('');
   const [processId, setProcessId] = useState('');
@@ -167,9 +170,10 @@ export default function PieceRate({ token }) {
   // Current running month helper
   const currentRunningMonth = getCurrentMonthString();
 
-  // Table Filter States: Date filter (Start Date & End Date), Section, Style, Process, Search
+  // Table Filter States: Date filter (Start Date & End Date), Department, Section, Style, Process, Search
   const [filterStartDate, setFilterStartDate] = useState(getTodayDateString());
   const [filterEndDate, setFilterEndDate] = useState(getTodayDateString());
+  const [filterDepartment, setFilterDepartment] = useState('');
   const [filterSection, setFilterSection] = useState('');
   const [filterStyle, setFilterStyle] = useState('');
   const [filterProcess, setFilterProcess] = useState('');
@@ -184,10 +188,12 @@ export default function PieceRate({ token }) {
   const [bulkProcessing, setBulkProcessing] = useState(false);
   const [bulkResult, setBulkResult] = useState(null);
 
-  // Filter sections by department dynamically for the bulk modal
+  // Filter sections by department dynamically for the bulk modal (serialized A-Z / numeric)
   const bulkFilteredSections = useMemo(() => {
-    if (!bulkDepartmentId) return sections;
-    return sections.filter(s => String(s.department_id) === String(bulkDepartmentId));
+    const list = !bulkDepartmentId
+      ? [...sections]
+      : sections.filter(s => String(s.department_id) === String(bulkDepartmentId));
+    return list.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
   }, [sections, bulkDepartmentId]);
 
   const handleOpenBulkModal = () => {
@@ -241,7 +247,7 @@ export default function PieceRate({ token }) {
       setFilterStartDate(bulkStartDate);
       setFilterEndDate(bulkEndDate);
       setHasSearched(true);
-      fetchRates(bulkStartDate, bulkEndDate, filterSection, filterStyle, filterProcess, searchQuery);
+      fetchRates(bulkStartDate, bulkEndDate, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -249,14 +255,26 @@ export default function PieceRate({ token }) {
     }
   };
 
-  // Processes filtered for the filter bar (optionally scoped by selected section/style in filter)
+  // Sections filtered by selected department in filter bar (serialized A-Z / numeric)
+  const tableFilteredSections = useMemo(() => {
+    const list = !filterDepartment
+      ? [...sections]
+      : sections.filter(s => String(s.department_id) === String(filterDepartment));
+    return list.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
+  }, [sections, filterDepartment]);
+
+  // Processes filtered for the filter bar (optionally scoped by selected department/section/style in filter)
   const tableProcessOptions = useMemo(() => {
+    const allowedSectionIds = filterDepartment
+      ? new Set(tableFilteredSections.map(s => s.id))
+      : null;
     return processes.filter(p => {
       if (filterSection && p.section_id !== parseInt(filterSection)) return false;
+      if (!filterSection && allowedSectionIds && !allowedSectionIds.has(p.section_id)) return false;
       if (filterStyle && p.style_id !== parseInt(filterStyle)) return false;
       return true;
     });
-  }, [processes, filterSection, filterStyle]);
+  }, [processes, filterDepartment, tableFilteredSections, filterSection, filterStyle]);
 
   // Fetch rates directly from backend database with all active filters
   const fetchRates = (
@@ -265,7 +283,8 @@ export default function PieceRate({ token }) {
     secVal = filterSection,
     styleVal = filterStyle,
     procVal = filterProcess,
-    searchVal = searchQuery
+    searchVal = searchQuery,
+    deptVal = filterDepartment
   ) => {
     setLoading(true);
     setHasSearched(true);
@@ -280,6 +299,7 @@ export default function PieceRate({ token }) {
       params.append('end_date', endDateVal.trim());
     }
 
+    if (deptVal && deptVal !== '') params.append('department_id', deptVal);
     if (secVal && secVal !== '') params.append('section_id', secVal);
     if (styleVal && styleVal !== '') params.append('style_id', styleVal);
     if (procVal && procVal !== '') params.append('process_id', procVal);
@@ -288,9 +308,12 @@ export default function PieceRate({ token }) {
     const qs = params.toString();
     const url = `http://localhost:5000/api/piece-rates${qs ? `?${qs}` : ''}`;
 
-    fetch(url, {
-      headers: { 'Authorization': `Bearer ${token}` }
-    })
+    const headers = { 'Authorization': `Bearer ${token}` };
+    if (selectedUnitId && selectedUnitId !== 'ALL') {
+      headers['x-unit-id'] = selectedUnitId;
+    }
+
+    fetch(url, { headers })
       .then(res => res.json())
       .then(data => {
         setRates(Array.isArray(data) ? data : []);
@@ -357,28 +380,42 @@ export default function PieceRate({ token }) {
     fetchStyles();
     fetchProcesses();
 
-    const handleUnitChange = () => {
+    const handleUnitChange = (e) => {
       fetchDepartments();
       fetchSections();
       fetchStyles();
       fetchProcesses();
-      if (hasSearched) {
+      const nextUnit = e?.detail || localStorage.getItem('bw_selected_unit') || 'ALL';
+      if (hasSearched && nextUnit && nextUnit !== 'ALL') {
         fetchRates();
       }
     };
     window.addEventListener('unit-changed', handleUnitChange);
     return () => window.removeEventListener('unit-changed', handleUnitChange);
-  }, [token, hasSearched, filterStartDate, filterEndDate, filterSection, filterStyle, filterProcess, searchQuery]);
+  }, [token, selectedUnitId, hasSearched, filterStartDate, filterEndDate, filterDepartment, filterSection, filterStyle, filterProcess, searchQuery]);
+
+  const ensureUnitSelected = () => {
+    if (!selectedUnitId || selectedUnitId === 'ALL') {
+      toast.error('সার্চ করার আগে যে কোনো একটি ইউনিট সিলেক্ট করুন!', {
+        id: 'unit-required-warning',
+        duration: 4000
+      });
+      return false;
+    }
+    return true;
+  };
 
   const handleSearchSubmit = (e) => {
     if (e) e.preventDefault();
-    fetchRates(filterStartDate, filterEndDate, filterSection, filterStyle, filterProcess, searchQuery);
+    if (!ensureUnitSelected()) return;
+    fetchRates(filterStartDate, filterEndDate, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment);
     toast.success('ডাটাবেজ থেকে ডাটা খোঁজা হচ্ছে...', { id: 'rate-search' });
   };
 
   const handleResetAllFilters = () => {
     setFilterStartDate(getTodayDateString());
     setFilterEndDate(getTodayDateString());
+    setFilterDepartment('');
     setFilterSection('');
     setFilterStyle('');
     setFilterProcess('');
@@ -531,6 +568,7 @@ export default function PieceRate({ token }) {
         toast.success('নতুন পিস রেট সফলভাবে যুক্ত করা হয়েছে!');
       }
 
+      setDepartmentId('');
       setSectionId('');
       setStyleId('');
       setProcessId('');
@@ -547,6 +585,8 @@ export default function PieceRate({ token }) {
   const handleEdit = (item) => {
     setEditingId(item.id);
     setFormError('');
+    const matchedSection = sections.find(s => String(s.id) === String(item.section_id));
+    setDepartmentId(matchedSection?.department_id ? String(matchedSection.department_id) : '');
     setSectionId(item.section_id || '');
     setStyleId(item.style_id || '');
     setProcessId(item.process_id || '');
@@ -566,6 +606,7 @@ export default function PieceRate({ token }) {
   const handleCancelEdit = () => {
     setEditingId(null);
     setFormError('');
+    setDepartmentId('');
     setSectionId('');
     setStyleId('');
     setProcessId('');
@@ -601,6 +642,23 @@ export default function PieceRate({ token }) {
     label: st.style_no,
     sublabel: st.buyer_name ? `(${st.buyer_name})` : ''
   })) || [];
+
+  // Department wise section load (serialized A-Z / numeric, with editing fallback)
+  const formFilteredSections = useMemo(() => {
+    let list = departmentId
+      ? sections.filter(s => String(s.department_id) === String(departmentId))
+      : [];
+
+    if (sectionId && !list.some(s => String(s.id) === String(sectionId))) {
+      const currentSec = sections.find(s => String(s.id) === String(sectionId));
+      if (currentSec) {
+        list = [currentSec, ...list];
+      }
+    }
+    return [...list].sort((a, b) =>
+      (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' })
+    );
+  }, [sections, departmentId, sectionId]);
 
   // Section + Style wise process load (dynamic with editing fallback)
   const formFilteredProcesses = useMemo(() => {
@@ -654,18 +712,44 @@ export default function PieceRate({ token }) {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-slate-300 mb-1.5">সেকশন (Section) *</label>
+              <label className="block text-sm font-medium text-slate-300 mb-1.5">ডিপার্টমেন্ট (Department) *</label>
               <select
                 className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors"
+                value={departmentId}
+                onChange={(e) => {
+                  setDepartmentId(e.target.value);
+                  setSectionId('');
+                  setProcessId('');
+                }}
+                required
+              >
+                <option value="">Select Department</option>
+                {departments.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-sm font-medium text-slate-300 mb-1.5">সেকশন (Section) *</label>
+              <select
+                className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 value={sectionId}
                 onChange={(e) => {
                   setSectionId(e.target.value);
                   setProcessId('');
                 }}
                 required
+                disabled={!departmentId && !sectionId}
               >
-                <option value="">Select Section</option>
-                {sections.map((s) => (
+                <option value="">
+                  {!departmentId && !sectionId
+                    ? "First select a department"
+                    : formFilteredSections.length === 0
+                      ? "No sections found for this department"
+                      : "Select Section"}
+                </option>
+                {formFilteredSections.map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
               </select>
@@ -761,8 +845,8 @@ export default function PieceRate({ token }) {
                     ? 'ডাটা সার্চ পেন্ডিং'
                     : filterStartDate && filterEndDate
                       ? (filterStartDate === filterEndDate
-                          ? `তারিখ (${filterStartDate}): ${rates.length} টি`
-                          : `তারিখ (${filterStartDate} হতে ${filterEndDate}): ${rates.length} টি`)
+                        ? `তারিখ (${filterStartDate}): ${rates.length} টি`
+                        : `তারিখ (${filterStartDate} হতে ${filterEndDate}): ${rates.length} টি`)
                       : filterStartDate
                         ? `তারিখ (${filterStartDate}): ${rates.length} টি`
                         : `মোট প্রাপ্ত ডাটা: ${rates.length} টি`}
@@ -771,10 +855,11 @@ export default function PieceRate({ token }) {
                 <button
                   type="button"
                   onClick={() => {
+                    if (!ensureUnitSelected()) return;
                     const today = getTodayDateString();
                     setFilterStartDate(today);
                     setFilterEndDate(today);
-                    fetchRates(today, today, filterSection, filterStyle, filterProcess, searchQuery);
+                    fetchRates(today, today, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment);
                   }}
                   className="text-xs text-amber-400 hover:text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer flex items-center gap-1"
                   title="আজকের তারিখের পিস রেট দেখুন"
@@ -784,11 +869,12 @@ export default function PieceRate({ token }) {
                 <button
                   type="button"
                   onClick={() => {
+                    if (!ensureUnitSelected()) return;
                     const start = `${currentRunningMonth}-01`;
                     const end = getTodayDateString();
                     setFilterStartDate(start);
                     setFilterEndDate(end);
-                    fetchRates(start, end, filterSection, filterStyle, filterProcess, searchQuery);
+                    fetchRates(start, end, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment);
                   }}
                   className="text-xs text-sky-400 hover:text-sky-300 bg-sky-500/10 border border-sky-500/20 px-2.5 py-1 rounded-full font-medium transition-colors cursor-pointer flex items-center gap-1"
                   title="চলতি মাসের পিস রেট দেখুন"
@@ -810,12 +896,12 @@ export default function PieceRate({ token }) {
                 </button>
 
                 {/* Reset All Filters button */}
-                {(filterSection || filterStyle || filterProcess || searchQuery || filterStartDate || filterEndDate || hasSearched) && (
+                {(filterDepartment || filterSection || filterStyle || filterProcess || searchQuery || filterStartDate || filterEndDate || hasSearched) && (
                   <button
                     type="button"
                     onClick={handleResetAllFilters}
                     className="text-xs text-rose-400 hover:text-rose-300 flex items-center gap-1.5 cursor-pointer transition-colors font-medium bg-rose-500/10 hover:bg-rose-500/20 px-2.5 py-1.5 rounded-xl border border-rose-500/20"
-                    title="সকল ফিল্টার রিসেট করুন"
+                    title="রিসেট করুন"
                   >
                     <RotateCcw size={13} />
                     <span>ফিল্টার রিসেট</span>
@@ -872,7 +958,31 @@ export default function PieceRate({ token }) {
                 )}
               </div>
 
-              {/* 3. Section Filter Dropdown */}
+              {/* 3. Department Filter Dropdown */}
+              <div className="relative flex items-center bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs shrink-0 hover:border-sky-500/40 transition-colors">
+                <select
+                  value={filterDepartment}
+                  onChange={(e) => {
+                    setFilterDepartment(e.target.value);
+                    setFilterSection('');
+                    setFilterProcess('');
+                  }}
+                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none max-w-[130px] truncate"
+                  title="ডিপার্টমেন্ট ফিল্টার করুন"
+                >
+                  <option value="" className="bg-[#131b2e] text-slate-300">
+                    ডিপার্টমেন্ট
+                  </option>
+                  {departments.map((d) => (
+                    <option key={d.id} value={d.id} className="bg-[#131b2e] text-slate-100">
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={12} className="text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+              </div>
+
+              {/* 4. Section Filter Dropdown (Department-wise & serialized) */}
               <div className="relative flex items-center bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs shrink-0 hover:border-sky-500/40 transition-colors">
                 <select
                   value={filterSection}
@@ -884,9 +994,9 @@ export default function PieceRate({ token }) {
                   title="সেকশন ফিল্টার করুন"
                 >
                   <option value="" className="bg-[#131b2e] text-slate-300">
-                    সকল সেকশন
+                    সেকশন
                   </option>
-                  {sections.map((s) => (
+                  {tableFilteredSections.map((s) => (
                     <option key={s.id} value={s.id} className="bg-[#131b2e] text-slate-100">
                       {s.name}
                     </option>
@@ -907,7 +1017,7 @@ export default function PieceRate({ token }) {
                   title="স্টাইল ফিল্টার করুন"
                 >
                   <option value="" className="bg-[#131b2e] text-slate-300">
-                    সকল স্টাইল
+                    স্টাইল
                   </option>
                   {styles.map((st) => (
                     <option key={st.id} value={st.id} className="bg-[#131b2e] text-slate-100">
@@ -927,7 +1037,7 @@ export default function PieceRate({ token }) {
                   title="প্রসেস ফিল্টার করুন"
                 >
                   <option value="" className="bg-[#131b2e] text-slate-300">
-                    সকল প্রসেস
+                    প্রসেস
                   </option>
                   {tableProcessOptions.map((p) => (
                     <option key={p.id} value={p.id} className="bg-[#131b2e] text-slate-100">
@@ -1048,7 +1158,7 @@ export default function PieceRate({ token }) {
                             onClick={handleResetAllFilters}
                             className="text-xs text-sky-400 hover:underline cursor-pointer font-medium"
                           >
-                            সকল ফিল্টার রিসেট করুন
+                            রিসেট করুন
                           </button>
                         )}
                       </td>
@@ -1059,11 +1169,10 @@ export default function PieceRate({ token }) {
                       return (
                         <tr
                           key={item.id}
-                          className={`transition-colors ${
-                            isInlineEditing
-                              ? 'bg-sky-500/10 border-l-4 border-sky-400'
-                              : 'hover:bg-white/2'
-                          }`}
+                          className={`transition-colors ${isInlineEditing
+                            ? 'bg-sky-500/10 border-l-4 border-sky-400'
+                            : 'hover:bg-white/2'
+                            }`}
                         >
                           <td className="py-3.5 px-4 text-slate-400">{index + 1}</td>
                           <td className="py-3.5 px-4 font-semibold text-slate-200">{item.section_name || '—'}</td>
@@ -1228,7 +1337,7 @@ export default function PieceRate({ token }) {
                     }}
                     className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-xl py-2 px-3 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors cursor-pointer"
                   >
-                    <option value="">-- সকল ডিপার্টমেন্ট (All Departments) --</option>
+                    <option value="">-- ডিপার্টমেন্ট (Departments) --</option>
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name} {d.code ? `(${d.code})` : ''}
@@ -1249,7 +1358,7 @@ export default function PieceRate({ token }) {
                     className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-xl py-2 px-3 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors cursor-pointer"
                   >
                     <option value="">
-                      {bulkDepartmentId ? '-- ডিপার্টমেন্টের সকল সেকশন --' : '-- সকল সেকশন (All Sections) --'}
+                      {bulkDepartmentId ? '-- সেকশন --' : '-- সেকশন --'}
                     </option>
                     {bulkFilteredSections.map((s) => (
                       <option key={s.id} value={s.id}>{s.name} ({s.code})</option>

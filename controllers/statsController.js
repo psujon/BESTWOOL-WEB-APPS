@@ -1,3 +1,4 @@
+const { Prisma } = require('@prisma/client');
 const { prisma } = require('../db');
 
 function get6MonthRange(rangeKey, refDate = new Date()) {
@@ -132,6 +133,10 @@ exports.getStats = async (req, res) => {
 
     const prodRecentWhere = unitFilter || {};
 
+    const unitSql = req.unitId
+      ? Prisma.sql`AND (p.unit_id = ${req.unitId} OR sec.unit_id = ${req.unitId})`
+      : Prisma.empty;
+
     const [
       totalBuyers,
       totalStyles,
@@ -139,7 +144,7 @@ exports.getStats = async (req, res) => {
       activeEmployeesCount,
       recentProd,
       recentStyles,
-      rangeProductions,
+      monthlyBuyerAgg,
       dbBuyersList
     ] = await Promise.all([
       prisma.buyer.count(),
@@ -166,16 +171,21 @@ exports.getStats = async (req, res) => {
           buyer: { select: { name: true } }
         }
       }),
-      prisma.production.findMany({
-        where: prodRangeWhere,
-        include: {
-          style: {
-            include: {
-              buyer: { select: { name: true } }
-            }
-          }
-        }
-      }),
+      prisma.$queryRaw`
+        SELECT
+          YEAR(p.production_date) AS yr,
+          MONTH(p.production_date) AS mo,
+          b.name AS buyer_name,
+          CAST(SUM(p.quantity) AS SIGNED) AS total_qty
+        FROM production p
+        LEFT JOIN styles st ON p.style_id = st.id
+        LEFT JOIN buyers b ON st.buyer_id = b.id
+        LEFT JOIN sections sec ON p.section_id = sec.id
+        WHERE p.production_date >= ${rangeInfo.startDate}
+          AND p.production_date <= ${rangeInfo.endDate}
+          ${unitSql}
+        GROUP BY YEAR(p.production_date), MONTH(p.production_date), b.name
+      `,
       prisma.buyer.findMany({
         select: { name: true }
       })
@@ -183,45 +193,48 @@ exports.getStats = async (req, res) => {
 
     const todayQty = todayProdAggregate._sum.quantity || 0;
 
-    // Map buyer totals in this specific 6-month period
+    // Map buyer totals & monthly buckets from SQL-aggregated rows
     const buyerTotals = {};
     dbBuyersList.forEach(b => { buyerTotals[b.name] = 0; });
 
     let periodTotalQty = 0;
-    rangeProductions.forEach(p => {
-      const bName = p.style?.buyer?.name;
-      if (bName && buyerTotals[bName] !== undefined) {
-        buyerTotals[bName] += p.quantity;
+    const monthTotalsMap = new Map();
+    const monthBuyerMap = new Map();
+
+    for (const agg of monthlyBuyerAgg) {
+      const qty = Number(agg.total_qty) || 0;
+      const bName = agg.buyer_name;
+      const ymKey = `${Number(agg.yr)}-${Number(agg.mo) - 1}`;
+
+      periodTotalQty += qty;
+      monthTotalsMap.set(ymKey, (monthTotalsMap.get(ymKey) || 0) + qty);
+
+      if (bName) {
+        if (buyerTotals[bName] !== undefined) {
+          buyerTotals[bName] += qty;
+        }
+        const mbKey = `${ymKey}::${bName}`;
+        monthBuyerMap.set(mbKey, (monthBuyerMap.get(mbKey) || 0) + qty);
       }
-      periodTotalQty += (p.quantity || 0);
-    });
+    }
 
     const sortedBuyers = Object.keys(buyerTotals).sort((a, b) => buyerTotals[b] - buyerTotals[a]);
     const topBuyers = sortedBuyers.slice(0, 4);
 
-    // Build the 6-Month Chart Dataset
+    // Build the 6-Month Chart Dataset in O(6 * topBuyers)
     const productionOverview = rangeInfo.months.map(m => {
+      const ymKey = `${m.year}-${m.monthIndex}`;
       const row = {
         month: m.shortNameWithYear,
         monthKey: m.key,
         nameBn: m.nameBn,
         year: m.year,
         fullLabel: `${m.nameBn} ${m.year}`,
-        total: 0
+        total: monthTotalsMap.get(ymKey) || 0
       };
-      topBuyers.forEach(b => { row[b] = 0; });
-
-      rangeProductions.forEach(p => {
-        const pDate = new Date(p.production_date);
-        if (pDate.getFullYear() === m.year && pDate.getMonth() === m.monthIndex) {
-          const bName = p.style?.buyer?.name;
-          if (bName && topBuyers.includes(bName)) {
-            row[bName] = (row[bName] || 0) + p.quantity;
-          }
-          row.total += p.quantity;
-        }
+      topBuyers.forEach(b => {
+        row[b] = monthBuyerMap.get(`${ymKey}::${b}`) || 0;
       });
-
       return row;
     });
 

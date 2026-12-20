@@ -266,3 +266,115 @@ exports.delete = async (req, res) => {
     res.status(500).json({ message: err.message });
   }
 };
+
+// Check employee attendance ('P' or 'LT') from external MSSQL server (10.10.2.2)
+exports.checkAttendance = async (req, res) => {
+  const sql = require('mssql');
+  const { card_no, work_date } = req.query;
+
+  if (!card_no || !String(card_no).trim() || !work_date || !String(work_date).trim()) {
+    return res.status(400).json({ message: 'কার্ড নম্বর ও তারিখ প্রদান করুন!' });
+  }
+
+  const cardNo = String(card_no).trim();
+  const workDate = String(work_date).trim();
+
+  const serverHost = process.env.MSSQL_SERVER || '10.10.2.2';
+  const serverPort = parseInt(process.env.MSSQL_PORT || '4368');
+  const dbUser = process.env.MSSQL_USER || 'sa';
+  const dbPassword = process.env.MSSQL_PASSWORD !== undefined ? process.env.MSSQL_PASSWORD : '';
+  const dbName = process.env.MSSQL_DATABASE || 'garments_db';
+
+  const configDirectPort = {
+    user: dbUser,
+    password: dbPassword,
+    server: serverHost,
+    port: serverPort,
+    database: dbName,
+    options: {
+      encrypt: false,
+      trustServerCertificate: true,
+      enableArithAbort: true
+    },
+    connectionTimeout: 12000,
+    requestTimeout: 20000
+  };
+
+  const configInstanceFallback = {
+    user: dbUser,
+    password: dbPassword,
+    server: serverHost,
+    database: dbName,
+    options: {
+      encrypt: false,
+      trustServerCertificate: true,
+      instanceName: process.env.MSSQL_INSTANCE || 'sql2012',
+      enableArithAbort: true
+    },
+    connectionTimeout: 12000,
+    requestTimeout: 20000
+  };
+
+  const querySql = `
+    SELECT emp_Attendance.att_status
+    FROM emp_Attendance
+    INNER JOIN emp_basic ON emp_Attendance.EMP_NO = emp_basic.emp_no
+    WHERE emp_basic.emp_id = @cardNo AND Work_date = @workDate
+  `;
+
+  let pool = null;
+
+  try {
+    let result = null;
+    try {
+      pool = await new sql.ConnectionPool(configDirectPort).connect();
+      result = await pool.request()
+        .input('cardNo', sql.VarChar, cardNo)
+        .input('workDate', sql.VarChar, workDate)
+        .query(querySql);
+    } catch (directErr) {
+      console.warn(`Attendance check direct port ${serverPort} failed: ${directErr.message}. Trying instance fallback...`);
+      if (pool) {
+        try { await pool.close(); } catch (_) {}
+        pool = null;
+      }
+      pool = await new sql.ConnectionPool(configInstanceFallback).connect();
+      result = await pool.request()
+        .input('cardNo', sql.VarChar, cardNo)
+        .input('workDate', sql.VarChar, workDate)
+        .query(querySql);
+    }
+
+    const rows = (result && Array.isArray(result.recordset)) ? result.recordset : [];
+    const statuses = rows
+      .map(r => (r.att_status !== null && r.att_status !== undefined ? String(r.att_status).trim().toUpperCase() : ''))
+      .filter(Boolean);
+
+    const matchedPresentStatus = statuses.find(s => s === 'P' || s === 'LT') || null;
+    const isPresent = Boolean(matchedPresentStatus);
+    const primaryStatus = matchedPresentStatus || statuses[0] || null;
+
+    return res.json({
+      present: isPresent,
+      att_status: primaryStatus,
+      card_no: cardNo,
+      work_date: workDate,
+      message: isPresent
+        ? `${workDate} তারিখে কার্ড নং (${cardNo}) উপস্থিত আছে (${primaryStatus})`
+        : `${workDate} তারিখে কার্ড নং (${cardNo}) এর হাজিরা নাই!${primaryStatus ? ` (স্ট্যাটাস: ${primaryStatus})` : ''}`
+    });
+  } catch (err) {
+    console.error('Error checking MSSQL attendance:', err);
+    return res.status(500).json({
+      message: `হাজিরা ডাটাবেজ সার্ভারে (10.10.2.2) সংযোগ ব্যর্থ হয়েছে: ${err.message}`
+    });
+  } finally {
+    if (pool) {
+      try {
+        await pool.close();
+      } catch (closeErr) {
+        console.error('Error closing MSSQL attendance pool:', closeErr);
+      }
+    }
+  }
+};

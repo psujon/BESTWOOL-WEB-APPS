@@ -617,7 +617,21 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
       orderBy: { id: 'desc' }
     });
 
-    const pieceRates = await prisma.pieceRate.findMany();
+    const sectionIds = [...new Set(list.map(i => i.section_id).filter(Boolean))];
+    const pieceRates = sectionIds.length > 0
+      ? await prisma.pieceRate.findMany({
+          where: { section_id: { in: sectionIds } },
+          select: { section_id: true, style_id: true, process_id: true, rate: true }
+        })
+      : [];
+
+    const pieceRateMap = new Map();
+    for (const r of pieceRates) {
+      const prKey = `${r.section_id}-${r.style_id}-${r.process_id}`;
+      if (!pieceRateMap.has(prKey)) {
+        pieceRateMap.set(prKey, Number(r.rate));
+      }
+    }
 
     const firstRecord = list[0] || {};
     let empCardNo = firstRecord.employee?.card_no || '—';
@@ -633,12 +647,8 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
 
     list.forEach(item => {
       const key = `${item.style_id}-${item.process_id}`;
-      const pr = pieceRates.find(r =>
-        r.section_id === item.section_id &&
-        r.style_id === item.style_id &&
-        r.process_id === item.process_id
-      );
-      const rate = pr ? Number(pr.rate) : 1.25;
+      const prKey = `${item.section_id}-${item.style_id}-${item.process_id}`;
+      const rate = pieceRateMap.has(prKey) ? pieceRateMap.get(prKey) : 1.25;
 
       if (!groupedWagesMap.has(key)) {
         groupedWagesMap.set(key, {
@@ -940,9 +950,9 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
       section_id: parseInt(section_id),
       production_date: { gte: start, lte: end }
     };
-    const allProdWhere = {
+    const prevProdWhere = {
       section_id: parseInt(section_id),
-      production_date: { lte: end }
+      production_date: { lt: start }
     };
     const boWhere = { section_id: parseInt(section_id) };
 
@@ -954,35 +964,49 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
         ]
       };
       prodWhere.AND = [unitCondition];
-      allProdWhere.AND = [unitCondition];
+      prevProdWhere.AND = [unitCondition];
       boWhere.unit_id = req.unitId;
     }
 
-    let sectionName = 'Auto Winding';
-    const sec = await prisma.section.findUnique({ where: { id: parseInt(section_id) } });
-    if (sec) sectionName = sec.name;
+    // Fetch section, present period production, buyer orders, and SQL-aggregated previous production in parallel
+    const [sec, list, buyerOrders, prevProdAgg] = await Promise.all([
+      prisma.section.findUnique({ where: { id: parseInt(section_id) }, select: { name: true } }),
+      prisma.production.findMany({
+        where: prodWhere,
+        include: {
+          section: { select: { name: true } },
+          style: { select: { id: true, style_no: true, buyer_id: true, buyer: { select: { name: true } } } },
+          process: { select: { id: true, process_name: true } },
+          color: { select: { id: true, color_name: true } }
+        },
+        orderBy: { id: 'desc' }
+      }),
+      prisma.buyerOrder.findMany({
+        where: boWhere,
+        select: { style_id: true, process_id: true, order_quantity: true }
+      }),
+      prisma.production.groupBy({
+        by: ['style_id', 'process_id'],
+        where: prevProdWhere,
+        _sum: { quantity: true }
+      })
+    ]);
 
-    // 1. Fetch present period production entries
-    const list = await prisma.production.findMany({
-      where: prodWhere,
-      include: {
-        section: { select: { name: true } },
-        style: { select: { id: true, style_no: true, buyer_id: true, buyer: { select: { name: true } } } },
-        process: { select: { id: true, process_name: true } },
-        color: { select: { id: true, color_name: true } }
-      },
-      orderBy: { id: 'desc' }
-    });
+    const sectionName = sec ? sec.name : 'Auto Winding';
 
-    // 2. Fetch all buyer orders for order quantity matching
-    const buyerOrders = await prisma.buyerOrder.findMany({
-      where: boWhere
-    });
+    // Index buyer orders and previous production sums in O(1) Maps
+    const orderByStyleProcess = new Map();
+    const orderByStyle = new Map();
+    for (const o of buyerOrders) {
+      const spKey = `${o.style_id}-${o.process_id}`;
+      if (!orderByStyleProcess.has(spKey)) orderByStyleProcess.set(spKey, Number(o.order_quantity) || 0);
+      if (!orderByStyle.has(o.style_id)) orderByStyle.set(o.style_id, Number(o.order_quantity) || 0);
+    }
 
-    // 3. Fetch all production entries up to end date to compute totalProdQty and prevSalaryQty accurately
-    const allProdUntilEnd = await prisma.production.findMany({
-      where: allProdWhere
-    });
+    const prevProdMap = new Map();
+    for (const row of prevProdAgg) {
+      prevProdMap.set(`${row.style_id}-${row.process_id}`, Number(row._sum.quantity) || 0);
+    }
 
     // Group present period production by (buyer, style, process)
     const statementMap = new Map();
@@ -1043,18 +1067,14 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
     let sumBalance = 0;
 
     const rowsHtml = statementList.map(item => {
-      // 1. Match Buyer Order Quantity from buyer_orders table
-      const matchedOrder = buyerOrders.find(o =>
-        o.style_id === item.styleId &&
-        o.process_id === item.processId
-      ) || buyerOrders.find(o => o.style_id === item.styleId);
+      // 1. Match Buyer Order Quantity from indexed buyer_orders Map (O(1))
+      const spKey = `${item.styleId}-${item.processId}`;
+      const orderQty = orderByStyleProcess.has(spKey)
+        ? orderByStyleProcess.get(spKey)
+        : (orderByStyle.get(item.styleId) || 0);
 
-      const orderQty = matchedOrder ? Number(matchedOrder.order_quantity) : 0;
-
-      // 3. Previous Salary Qty: Total production quantity before start date for matched style, process
-      const prevSalaryQty = allProdUntilEnd
-        .filter(p => p.style_id === item.styleId && p.process_id === item.processId && new Date(p.production_date) < start)
-        .reduce((sum, p) => sum + (Number(p.quantity) || 0), 0);
+      // 3. Previous Salary Qty: SQL-aggregated production quantity before start date (O(1))
+      const prevSalaryQty = prevProdMap.get(spKey) || 0;
 
       // 4. Present Salary Qty (within selected date range)
       const presentSalaryQty = item.presentSalaryQty || 0;
