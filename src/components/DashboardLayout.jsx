@@ -35,6 +35,7 @@ export default function DashboardLayout({
     if (segment === 'database-backup') return 'database_backup';
     if (segment === 'company-profile') return 'company_profile';
     if (segment === 'employee-info') return 'employee_info';
+    if (segment === 'pending-production') return 'pending_production';
     return segment;
   };
 
@@ -52,6 +53,8 @@ export default function DashboardLayout({
     employee_info: { title: 'ইমপ্লয়ী ইনফরমেশন', subtitle: 'এক্টিভ কর্মকর্তা/কর্মচারীদের তালিকা ও ফাইল প্রোফাইল' },
     production_entry: { title: 'ডেইলি প্রোডাকশন এন্ট্রি', subtitle: 'ফ্লোর থেকে দৈনিক কাজের বিবরণী সংরক্ষণ' },
     production_show: { title: 'প্রোডাকশন রিপোর্ট শো', subtitle: 'উৎপাদিত পণ্যের সার্বিক হিসেব' },
+    pending_production: { title: 'পেন্ডিং প্রোডাকশন অ্যাপ্রুভাল', subtitle: 'প্রোডাকশন এন্ট্রি অনুমোদন ও বাতিল ব্যবস্থাপনা' },
+    salary: { title: 'স্যালারী প্রসেস (Salary Process)', subtitle: 'প্রোডাকশন ও পিস রেট অনুযায়ী ওয়ার্কার স্যালারী শিট প্রসেস ও সংরক্ষণ' },
     user: { title: 'ইউজার সেটিংস', subtitle: 'সিস্টেম অ্যাক্সেস অ্যাকাউন্টসমূহ' },
     user_permission: { title: 'ইউজার পারমিশন সেটিংস', subtitle: 'মেন্যু অ্যাক্সেস কন্ট্রোল লিস্ট (ACL)' },
     unit: { title: 'ইউনিট সেটিংস', subtitle: 'কারখানা ও বিভিন্ন ইউনিট ব্যবস্থাপনা' },

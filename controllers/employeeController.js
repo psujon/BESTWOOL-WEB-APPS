@@ -2,18 +2,69 @@ const { prisma } = require('../db');
 
 exports.getAllActive = async (req, res) => {
   try {
-    const where = { status: 'Active' };
-    if (req.unitId) {
-      where.OR = [
-        { unit_id: req.unitId },
-        { section: { unit_id: req.unitId } }
-      ];
+    const { unit_id, department_id, section_id, block_id, block_name, status, search, limit } = req.query;
+    const where = {};
+    if (status && status.trim() !== '') {
+      if (status.trim().toLowerCase() !== 'all') {
+        where.status = status.trim();
+      }
+    } else {
+      where.status = 'Active';
     }
+    const andConditions = [];
+
+    // Admin can override unit filter via query param (?unit_id=1 / ?unit_id=ALL)
+    const isAdmin = req.user && (req.user.role === 'admin' || !req.user.unit_id);
+    let effectiveUnitId = req.unitId;
+    if (isAdmin && unit_id !== undefined) {
+      effectiveUnitId = (unit_id && unit_id !== 'ALL' && unit_id.trim() !== '') ? parseInt(unit_id) : null;
+    }
+
+    if (effectiveUnitId) {
+      andConditions.push({
+        OR: [
+          { unit_id: effectiveUnitId },
+          { section: { unit_id: effectiveUnitId } }
+        ]
+      });
+    }
+
+    if (section_id && section_id.trim() !== '') {
+      where.section_id = parseInt(section_id);
+    } else if (department_id && department_id.trim() !== '') {
+      where.section = { department_id: parseInt(department_id) };
+    }
+
+    if (block_id && block_id.trim() !== '') {
+      where.block_id = parseInt(block_id);
+    } else if (block_name && block_name.trim() !== '') {
+      where.block = { name: block_name.trim() };
+    }
+
+    if (search && search.trim() !== '') {
+      const q = search.trim();
+      andConditions.push({
+        OR: [
+          { card_no: { contains: q } },
+          { name: { contains: q } },
+          { designation: { contains: q } },
+          { section: { name: { contains: q } } },
+          { block: { name: { contains: q } } }
+        ]
+      });
+    }
+
+    if (andConditions.length > 0) {
+      where.AND = andConditions;
+    }
+
+    const takeLimit = limit ? parseInt(limit) : undefined;
 
     const list = await prisma.employee.findMany({
       where,
+      ...(takeLimit ? { take: takeLimit } : {}),
       include: {
-        section: { select: { name: true, code: true, unit_id: true } },
+        section: { select: { name: true, code: true, unit_id: true, department_id: true } },
         block: { select: { id: true, name: true, code: true } },
         unit: { select: { id: true, name: true, code: true } }
       },
@@ -39,7 +90,7 @@ exports.getAllActive = async (req, res) => {
 };
 
 exports.create = async (req, res) => {
-  const { card_no, name, designation, join_date, section_id, block_id, unit_id } = req.body;
+  const { card_no, name, designation, join_date, section_id, block_id, unit_id, status } = req.body;
   const userId = req.user ? req.user.id : null;
   const assignedUnitId = unit_id ? parseInt(unit_id) : (req.unitId || null);
 
@@ -57,7 +108,7 @@ exports.create = async (req, res) => {
         section_id: parseInt(section_id),
         block_id: block_id ? parseInt(block_id) : null,
         unit_id: assignedUnitId,
-        status: 'Active',
+        status: status || 'Active',
         processed_by: userId,
         processed_date: new Date()
       }
@@ -72,7 +123,7 @@ exports.create = async (req, res) => {
 
 exports.update = async (req, res) => {
   const { id } = req.params;
-  const { card_no, name, designation, join_date, section_id, block_id, status } = req.body;
+  const { card_no, name, designation, join_date, section_id, block_id, unit_id, status } = req.body;
   const userId = req.user ? req.user.id : null;
 
   try {
@@ -85,6 +136,7 @@ exports.update = async (req, res) => {
         join_date: join_date ? new Date(join_date) : undefined,
         section_id: section_id ? parseInt(section_id) : undefined,
         block_id: block_id !== undefined ? (block_id ? parseInt(block_id) : null) : undefined,
+        unit_id: unit_id !== undefined ? (unit_id ? parseInt(unit_id) : null) : undefined,
         status: status || 'Active',
         processed_by: userId,
         processed_date: new Date()

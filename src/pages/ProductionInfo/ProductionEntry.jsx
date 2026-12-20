@@ -140,7 +140,6 @@ export default function ProductionEntry({ token }) {
   useEffect(() => {
     fetchDepartments();
     fetchSections();
-    fetchEmployees();
   }, [token]);
 
   const fetchDepartments = () => {
@@ -196,13 +195,39 @@ export default function ProductionEntry({ token }) {
       });
   };
 
-  const fetchEmployees = () => {
-    fetch('http://localhost:5000/api/employees', {
+  // Load only Active employees belonging to the selected section
+  const fetchSectionEmployees = (secId) => {
+    if (!secId) {
+      setEmployees([]);
+      return;
+    }
+    fetch(`http://localhost:5000/api/employees?section_id=${secId}&status=Active`, {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
-      .then(data => setEmployees(Array.isArray(data) ? data : []))
-      .catch(err => console.error('Error fetching employees:', err));
+      .then(data => {
+        const secEmps = Array.isArray(data) ? data : [];
+        setEmployees(secEmps);
+        setCards(prev => prev.map(c => {
+          if (c.card_no) {
+            const trimmedVal = c.card_no.trim().toLowerCase();
+            const matched = secEmps.find(
+              e => e.card_no.trim().toLowerCase() === trimmedVal || e.card_no.trim().toLowerCase().includes(trimmedVal)
+            );
+            return {
+              ...c,
+              card_no: matched ? matched.card_no : c.card_no,
+              emp_id: matched ? matched.id : null,
+              emp_name: matched ? matched.name : ''
+            };
+          }
+          return c;
+        }));
+      })
+      .catch(err => {
+        console.error('Error fetching section employees:', err);
+        setEmployees([]);
+      });
   };
 
   // Filter employees belonging to the selected section
@@ -219,6 +244,7 @@ export default function ProductionEntry({ token }) {
     setProcessId('');
     setProcesses([]);
     setStyles([]);
+    setEmployees([]);
   };
 
   // Department-wise section load (no default sections loaded until department selected)
@@ -232,23 +258,7 @@ export default function ProductionEntry({ token }) {
     setStyleId('');
     setProcessId('');
     fetchSectionProcesses(newSecId);
-
-    if (newSecId) {
-      const secEmps = employees.filter(e => e.section_id === parseInt(newSecId));
-      setCards(prev => prev.map(c => {
-        if (c.card_no) {
-          const trimmedVal = c.card_no.trim().toLowerCase();
-          const matched = secEmps.find(e => e.card_no.trim().toLowerCase() === trimmedVal || e.card_no.trim().toLowerCase().includes(trimmedVal));
-          return {
-            ...c,
-            card_no: matched ? matched.card_no : c.card_no,
-            emp_id: matched ? matched.id : null,
-            emp_name: matched ? matched.name : ''
-          };
-        }
-        return c;
-      }));
-    }
+    fetchSectionEmployees(newSecId);
   };
 
   // Card Rows Management
@@ -384,7 +394,7 @@ export default function ProductionEntry({ token }) {
         return data;
       })
       .then((data) => {
-        toast.success(data.message || 'সবগুলো কার্ডের প্রোডাকশন এন্ট্রি সফলভাবে ডাটাবেজে সংরক্ষণ করা হয়েছে!');
+        toast.success(data.message || 'সবগুলো কার্ডের প্রোডাকশন এন্ট্রি অ্যাপ্রুভালের জন্য পেন্ডিং তালিকায় জমা হয়েছে!');
         setCards([{ id: Date.now(), card_no: '', emp_name: '', quantity: '' }]);
         setSaving(false);
       })

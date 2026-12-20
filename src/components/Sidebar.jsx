@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import {
   Home, Layers, UserCheck, Bookmark, ListChecks, DollarSign, Truck, ShoppingBag,
-  Gauge, Edit3, Eye, Settings, Users, Lock, Database, ChevronDown, Palette, Building2, Building, ChevronLeft, Clock, RefreshCw, FileText, BarChart2, KeyRound, Warehouse
+  Gauge, Edit3, Eye, Settings, Users, Lock, Database, ChevronDown, Palette, Building2, Building, ChevronLeft, Clock, RefreshCw, FileText, BarChart2, KeyRound, Warehouse, Factory, Wallet
 } from 'lucide-react';
 
 export default function Sidebar({ permissions, user, sidebarOpen, setSidebarOpen }) {
@@ -26,7 +26,7 @@ export default function Sidebar({ permissions, user, sidebarOpen, setSidebarOpen
     if (['/dashboard/production-entry', '/dashboard/production-show'].some(p => path.startsWith(p))) {
       setOpenMenus(prev => ({ ...prev, productionInfo: true }));
     }
-    if (['/dashboard/pending-buyer-order', '/dashboard/pending-rewinding'].some(p => path.startsWith(p))) {
+    if (['/dashboard/pending-buyer-order', '/dashboard/pending-rewinding', '/dashboard/pending-production'].some(p => path.startsWith(p))) {
       setOpenMenus(prev => ({ ...prev, pendingApproval: true }));
     }
     if (['/dashboard/reports'].some(p => path.startsWith(p))) {
@@ -216,11 +216,11 @@ export default function Sidebar({ permissions, user, sidebarOpen, setSidebarOpen
         )}
 
         {/* --- Pending Approval Accordion --- */}
-        {(hasPermission('pending_buyer_order') || hasPermission('pending_rewinding') || user?.role === 'admin') && (
+        {(hasPermission('pending_buyer_order') || hasPermission('pending_rewinding') || hasPermission('pending_production') || user?.role === 'admin') && (
           <div className="space-y-1">
             <div
               className={getGroupHeaderClass(isGroupActive([
-                '/dashboard/pending-buyer-order', '/dashboard/pending-rewinding'
+                '/dashboard/pending-buyer-order', '/dashboard/pending-rewinding', '/dashboard/pending-production'
               ]))}
               onClick={() => toggleMenu('pendingApproval')}
             >
@@ -236,6 +236,12 @@ export default function Sidebar({ permissions, user, sidebarOpen, setSidebarOpen
 
             <div className={`pl-4 space-y-1 overflow-hidden transition-all duration-300 ${openMenus.pendingApproval ? 'max-h-96 py-1.5' : 'max-h-0'
               }`}>
+              {(hasPermission('pending_production') || user?.role === 'admin') && (
+                <NavLink to="/dashboard/pending-production" className={({ isActive }) => getMenuItemClass(isActive)}>
+                  <Factory size={16} />
+                  <span>প্রোডাকশন</span>
+                </NavLink>
+              )}
               {(hasPermission('pending_buyer_order') || user?.role === 'admin') && (
                 <NavLink to="/dashboard/pending-buyer-order" className={({ isActive }) => getMenuItemClass(isActive)}>
                   <ShoppingBag size={16} />
@@ -250,6 +256,17 @@ export default function Sidebar({ permissions, user, sidebarOpen, setSidebarOpen
               )}
             </div>
           </div>
+        )}
+
+        {/* --- Salary Direct Top Level Main Menu --- */}
+        {(hasPermission('salary') || user?.role === 'admin') && (
+          <NavLink
+            to="/dashboard/salary"
+            className={({ isActive }) => getMenuItemClass(isActive)}
+          >
+            <Wallet size={18} />
+            <span>স্যালারী (Salary)</span>
+          </NavLink>
         )}
 
         {/* --- Reports Direct Top Level Main Menu --- */}

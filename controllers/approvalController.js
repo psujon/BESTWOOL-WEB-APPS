@@ -226,3 +226,209 @@ exports.rejectRewinding = async (req, res) => {
     res.status(500).json({ message: err.message });
   }
 };
+
+// Get Pending Productions List
+exports.getPendingProductions = async (req, res) => {
+  try {
+    const { status } = req.query;
+    const where = {};
+    if (status && status !== 'All') {
+      where.status = status;
+    }
+    if (req.unitId) {
+      where.OR = [
+        { unit_id: req.unitId },
+        { section: { unit_id: req.unitId } }
+      ];
+    }
+
+    const list = await prisma.pendingProduction.findMany({
+      where,
+      include: {
+        section: { select: { id: true, name: true } },
+        style: { select: { id: true, style_no: true, buyer: { select: { name: true } } } },
+        process: { select: { id: true, process_name: true } },
+        color: { select: { id: true, color_name: true } },
+        unit: { select: { id: true, name: true } },
+        employee: { select: { id: true, card_no: true, name: true } }
+      },
+      orderBy: { id: 'desc' }
+    });
+
+    res.json(list);
+  } catch (err) {
+    console.error('Error fetching pending productions:', err);
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Approve Single Pending Production -> Insert into production table
+exports.approveProduction = async (req, res) => {
+  const { id } = req.params;
+  const userId = req.user ? req.user.id : null;
+  try {
+    const reqItem = await prisma.pendingProduction.findUnique({
+      where: { id: parseInt(id) }
+    });
+
+    if (!reqItem) {
+      return res.status(404).json({ message: 'পেন্ডিং প্রোডাকশন রেকর্ড পাওয়া যায়নি!' });
+    }
+
+    if (reqItem.status !== 'Pending') {
+      return res.status(400).json({ message: `এই রেকর্ডটি ইতোমধ্যে ${reqItem.status} করা হয়েছে!` });
+    }
+
+    await prisma.$transaction([
+      prisma.production.create({
+        data: {
+          unit_id: reqItem.unit_id,
+          section_id: reqItem.section_id,
+          style_id: reqItem.style_id,
+          process_id: reqItem.process_id,
+          color_id: reqItem.color_id,
+          production_date: reqItem.production_date,
+          card_no_id: reqItem.card_no_id,
+          quantity: reqItem.quantity,
+          processed_by: userId || reqItem.requested_by,
+          processed_date: new Date()
+        }
+      }),
+      prisma.pendingProduction.update({
+        where: { id: parseInt(id) },
+        data: {
+          status: 'Approved',
+          approved_by: userId,
+          approved_at: new Date()
+        }
+      })
+    ]);
+
+    res.json({ message: 'প্রোডাকশন অনুমোদন করা হয়েছে এবং প্রোডাকশন টেবিলে জমা হয়েছে!' });
+  } catch (err) {
+    console.error('Error approving production:', err);
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Reject Single Pending Production
+exports.rejectProduction = async (req, res) => {
+  const { id } = req.params;
+  const userId = req.user ? req.user.id : null;
+  try {
+    const reqItem = await prisma.pendingProduction.findUnique({
+      where: { id: parseInt(id) }
+    });
+
+    if (!reqItem) {
+      return res.status(404).json({ message: 'পেন্ডিং প্রোডাকশন রেকর্ড পাওয়া যায়নি!' });
+    }
+
+    if (reqItem.status !== 'Pending') {
+      return res.status(400).json({ message: `এই রেকর্ডটি ইতোমধ্যে ${reqItem.status} করা হয়েছে!` });
+    }
+
+    await prisma.pendingProduction.update({
+      where: { id: parseInt(id) },
+      data: {
+        status: 'Rejected',
+        approved_by: userId,
+        approved_at: new Date()
+      }
+    });
+
+    res.json({ message: 'প্রোডাকশন এন্ট্রি বাতিল করা হয়েছে!' });
+  } catch (err) {
+    console.error('Error rejecting production:', err);
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Bulk Approve Pending Productions
+exports.bulkApproveProductions = async (req, res) => {
+  const { ids } = req.body;
+  const userId = req.user ? req.user.id : null;
+  try {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ message: 'অনুমোদনের জন্য কমপক্ষে একটি রেকর্ড নির্বাচন করুন!' });
+    }
+
+    const intIds = ids.map(i => parseInt(i)).filter(i => !isNaN(i));
+    const pendingItems = await prisma.pendingProduction.findMany({
+      where: {
+        id: { in: intIds },
+        status: 'Pending'
+      }
+    });
+
+    if (pendingItems.length === 0) {
+      return res.status(400).json({ message: 'নির্বাচিত রেকর্ডগুলোর মধ্যে কোনো পেন্ডিং এন্ট্রি নেই!' });
+    }
+
+    const now = new Date();
+    const prodData = pendingItems.map(item => ({
+      unit_id: item.unit_id,
+      section_id: item.section_id,
+      style_id: item.style_id,
+      process_id: item.process_id,
+      color_id: item.color_id,
+      production_date: item.production_date,
+      card_no_id: item.card_no_id,
+      quantity: item.quantity,
+      processed_by: userId || item.requested_by,
+      processed_date: now
+    }));
+
+    await prisma.$transaction([
+      prisma.production.createMany({ data: prodData }),
+      prisma.pendingProduction.updateMany({
+        where: { id: { in: pendingItems.map(p => p.id) } },
+        data: {
+          status: 'Approved',
+          approved_by: userId,
+          approved_at: now
+        }
+      })
+    ]);
+
+    res.json({
+      message: `${pendingItems.length} টি প্রোডাকশন এন্ট্রি সফলভাবে অনুমোদন হয়ে প্রোডাকশন টেবিলে জমা হয়েছে!`,
+      count: pendingItems.length
+    });
+  } catch (err) {
+    console.error('Error bulk approving productions:', err);
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// Bulk Reject Pending Productions
+exports.bulkRejectProductions = async (req, res) => {
+  const { ids } = req.body;
+  const userId = req.user ? req.user.id : null;
+  try {
+    if (!Array.isArray(ids) || ids.length === 0) {
+      return res.status(400).json({ message: 'বাতিলের জন্য কমপক্ষে একটি রেকর্ড নির্বাচন করুন!' });
+    }
+
+    const intIds = ids.map(i => parseInt(i)).filter(i => !isNaN(i));
+    const result = await prisma.pendingProduction.updateMany({
+      where: {
+        id: { in: intIds },
+        status: 'Pending'
+      },
+      data: {
+        status: 'Rejected',
+        approved_by: userId,
+        approved_at: new Date()
+      }
+    });
+
+    res.json({
+      message: `${result.count} টি প্রোডাকশন এন্ট্রি বাতিল করা হয়েছে!`,
+      count: result.count
+    });
+  } catch (err) {
+    console.error('Error bulk rejecting productions:', err);
+    res.status(500).json({ message: err.message });
+  }
+};

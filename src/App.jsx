@@ -29,7 +29,9 @@ import CompanyProfile from './pages/Settings/CompanyProfile';
 import EmployeeInfo from './pages/OrderManagement/EmployeeInfo';
 import PendingBuyerOrder from './pages/PendingApproval/PendingBuyerOrder';
 import PendingRewinding from './pages/PendingApproval/PendingRewinding';
+import PendingProduction from './pages/PendingApproval/PendingProduction';
 import ReportPage from './pages/Reports/ReportPage';
+import SalaryProcess from './pages/Salary/SalaryProcess';
 
 
 
@@ -178,9 +180,11 @@ export default function App() {
         <Route path="piece-rate" element={<PieceRate token={token} />} />
         <Route path="buyer-order-info" element={<BuyerOrderInfo token={token} />} />
         <Route path="yarn-challan" element={<YarnChallan token={token} />} />
-        <Route path="employee-info" element={<EmployeeInfo token={token} />} />
+        <Route path="employee-info" element={<EmployeeInfo token={token} user={user} />} />
         <Route path="pending-buyer-order" element={<PendingBuyerOrder token={token} />} />
         <Route path="pending-rewinding" element={<PendingRewinding token={token} />} />
+        <Route path="pending-production" element={<PendingProduction token={token} />} />
+        <Route path="salary" element={<SalaryProcess token={token} />} />
         <Route path="reports" element={<ReportPage token={token} />} />
         <Route path="production-entry" element={<ProductionEntry token={token} />} />
         <Route path="production-show" element={<ProductionShow token={token} />} />

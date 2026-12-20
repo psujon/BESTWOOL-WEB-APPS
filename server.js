@@ -7,7 +7,7 @@ const app = express();
 const PORT = process.env.PORT || 5000;
 
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '5mb' }));
 
 // Logger Middleware
 app.use((req, res, next) => {
@@ -44,6 +44,7 @@ app.use('/api/employees', require('./routes/employees'));
 app.use('/api/stats', require('./routes/stats'));
 app.use('/api/approvals', require('./routes/approvals'));
 app.use('/api/reports', require('./routes/reports'));
+app.use('/api/salary', require('./routes/salary'));
 
 
 
@@ -65,6 +66,15 @@ app.get('*', (req, res) => {
   res.setHeader('Pragma', 'no-cache');
   res.setHeader('Expires', '0');
   res.sendFile(path.join(distPath, 'index.html'));
+});
+
+// Global safety error handlers so unexpected async errors don't crash the server
+process.on('unhandledRejection', (reason, promise) => {
+  console.error('⚠️ Unhandled Promise Rejection:', reason);
+});
+
+process.on('uncaughtException', (err) => {
+  console.error('⚠️ Uncaught Exception:', err);
 });
 
 // Start Express server

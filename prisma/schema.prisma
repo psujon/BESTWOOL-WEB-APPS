@@ -93,8 +93,9 @@ model Style {
   colors         Color[]
   pieceRates     PieceRate[]
   buyerOrders    BuyerOrder[]
-  yarnChallans   YarnChallan[]
-  productions    Production[]
+  yarnChallans       YarnChallan[]
+  productions        Production[]
+  pendingProductions PendingProduction[]
 
   @@map("styles")
 }
@@ -129,9 +130,11 @@ model Section {
   pieceRates     PieceRate[]
   buyerOrders    BuyerOrder[]
   yarnChallans   YarnChallan[]
-  productions    Production[]
-  employees      Employee[]
-  blocks         Block[]
+  productions        Production[]
+  pendingProductions PendingProduction[]
+  employees          Employee[]
+  blocks             Block[]
+  salaryBatches      SalaryBatch[]
 
   @@map("sections")
 }
@@ -152,8 +155,9 @@ model Process {
   colors         Color[]
   pieceRates     PieceRate[]
   buyerOrders    BuyerOrder[]
-  yarnChallans   YarnChallan[]
-  productions    Production[]
+  yarnChallans       YarnChallan[]
+  productions        Production[]
+  pendingProductions PendingProduction[]
 
   @@map("processes")
 }
@@ -171,8 +175,9 @@ model Color {
   process        Process       @relation(fields: [process_id], references: [id], onDelete: Cascade)
   pieceRates     PieceRate[]
   buyerOrders    BuyerOrder[]
-  yarnChallans   YarnChallan[]
-  productions    Production[]
+  yarnChallans       YarnChallan[]
+  productions        Production[]
+  pendingProductions PendingProduction[]
 
   @@map("colors")
 }
@@ -273,10 +278,12 @@ model Unit {
   departments    Department[]
   sections       Section[]
   employees      Employee[]
-  productions    Production[]
-  buyerOrders    BuyerOrder[]
-  yarnChallans   YarnChallan[]
-  blocks         Block[]
+  productions        Production[]
+  pendingProductions PendingProduction[]
+  buyerOrders        BuyerOrder[]
+  yarnChallans       YarnChallan[]
+  blocks             Block[]
+  salaryBatches      SalaryBatch[]
 
   @@map("units")
 }
@@ -296,7 +303,9 @@ model Employee {
   section        Section      @relation(fields: [section_id], references: [id], onDelete: Cascade)
   block          Block?       @relation(fields: [block_id], references: [id], onDelete: SetNull)
   unit           Unit?        @relation(fields: [unit_id], references: [id], onDelete: SetNull)
-  productions    Production[]
+  productions        Production[]
+  pendingProductions PendingProduction[]
+  salaryItems        SalaryItem[]
 
   @@map("employees")
 }
@@ -342,6 +351,73 @@ model Block {
   section        Section?  @relation(fields: [section_id], references: [id], onDelete: SetNull)
   unit           Unit?     @relation(fields: [unit_id], references: [id], onDelete: SetNull)
   employees      Employee[]
+  salaryBatches  SalaryBatch[]
 
   @@map("blocks")
+}
+
+model PendingProduction {
+  id              Int       @id @default(autoincrement())
+  unit_id         Int?
+  section_id      Int
+  style_id        Int
+  process_id      Int
+  color_id        Int?
+  production_date DateTime  @db.Date
+  card_no_id      Int
+  quantity        Int
+  status          String    @default("Pending") @db.VarChar(20)
+  requested_by    Int?
+  requested_at    DateTime  @default(now())
+  approved_by     Int?
+  approved_at     DateTime?
+  section         Section   @relation(fields: [section_id], references: [id], onDelete: Cascade)
+  style           Style     @relation(fields: [style_id], references: [id], onDelete: Cascade)
+  process         Process   @relation(fields: [process_id], references: [id], onDelete: Cascade)
+  color           Color?    @relation(fields: [color_id], references: [id], onDelete: Cascade)
+  unit            Unit?     @relation(fields: [unit_id], references: [id], onDelete: SetNull)
+  employee        Employee  @relation(fields: [card_no_id], references: [id], onDelete: Cascade)
+
+  @@map("pending_productions")
+}
+
+model SalaryBatch {
+  id             Int          @id @default(autoincrement())
+  unit_id        Int?
+  section_id     Int
+  block_id       Int?
+  start_date     DateTime     @db.Date
+  end_date       DateTime     @db.Date
+  total_workers  Int          @default(0)
+  total_pcs      Int          @default(0)
+  total_salary   Decimal      @default(0) @db.Decimal(14, 2)
+  processed_by   Int?
+  processed_date DateTime?    @default(now())
+  unit           Unit?        @relation(fields: [unit_id], references: [id], onDelete: SetNull)
+  section        Section      @relation(fields: [section_id], references: [id], onDelete: Cascade)
+  block          Block?       @relation(fields: [block_id], references: [id], onDelete: SetNull)
+  items          SalaryItem[]
+
+  @@map("salary_batches")
+}
+
+model SalaryItem {
+  id               Int         @id @default(autoincrement())
+  batch_id         Int
+  employee_id      Int
+  card_no          String      @db.VarChar(50)
+  employee_name    String      @db.VarChar(100)
+  designation      String?     @db.VarChar(100)
+  block_name       String?     @db.VarChar(100)
+  total_pcs        Int         @default(0)
+  production_wage  Decimal     @default(0) @db.Decimal(12, 2)
+  attendance_bonus Decimal     @default(0) @db.Decimal(12, 2)
+  prod_bonus       Decimal     @default(0) @db.Decimal(12, 2)
+  deduction        Decimal     @default(0) @db.Decimal(12, 2)
+  net_payment      Decimal     @default(0) @db.Decimal(12, 2)
+  details_json     String?     @db.LongText
+  batch            SalaryBatch @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  employee         Employee    @relation(fields: [employee_id], references: [id], onDelete: Cascade)
+
+  @@map("salary_items")
 }

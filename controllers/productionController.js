@@ -121,17 +121,31 @@ exports.create = async (req, res) => {
   const colId = color_id ? parseInt(color_id) : null;
 
   try {
-    const employees = await prisma.employee.findMany({
-      select: { id: true, card_no: true }
-    });
+    // Only fetch employees for cards that need card_no -> emp_id lookup (avoids loading entire employees table)
+    const rawCardNos = [];
+    if (Array.isArray(items) && items.length > 0) {
+      for (const item of items) {
+        if (!item.card_no_id && !item.emp_id && item.card_no) {
+          rawCardNos.push(String(item.card_no).trim());
+        }
+      }
+    } else if (!card_no_id && !emp_id && card_no) {
+      rawCardNos.push(String(card_no).trim());
+    }
 
     const empCardToIdMap = new Map();
-    employees.forEach(emp => {
-      if (emp.card_no) {
-        empCardToIdMap.set(emp.card_no.trim().toLowerCase(), emp.id);
-      }
-      empCardToIdMap.set(String(emp.id), emp.id);
-    });
+    if (rawCardNos.length > 0) {
+      const matchedEmployees = await prisma.employee.findMany({
+        where: { card_no: { in: rawCardNos } },
+        select: { id: true, card_no: true }
+      });
+      matchedEmployees.forEach(emp => {
+        if (emp.card_no) {
+          empCardToIdMap.set(emp.card_no.trim().toLowerCase(), emp.id);
+        }
+        empCardToIdMap.set(String(emp.id), emp.id);
+      });
+    }
 
     if (Array.isArray(items) && items.length > 0) {
       // Batch creation for multiple card entries
@@ -162,17 +176,18 @@ exports.create = async (req, res) => {
           production_date: pDate,
           card_no_id: parseInt(empId),
           quantity: parseInt(item.quantity),
-          processed_by: userId,
-          processed_date: new Date()
+          status: 'Pending',
+          requested_by: userId,
+          requested_at: new Date()
         });
       }
 
-      await prisma.production.createMany({
+      await prisma.pendingProduction.createMany({
         data: recordsData
       });
 
       res.status(201).json({ 
-        message: `${validItems.length} টি কার্ড প্রোডাকশন এন্ট্রি সফলভাবে সংরক্ষণ করা হয়েছে!`,
+        message: `${validItems.length} টি কার্ড প্রোডাকশন এন্ট্রি অ্যাপ্রুভালের জন্য পেন্ডিং তালিকায় জমা হয়েছে!`,
         count: validItems.length
       });
     } else if ((card_no_id || emp_id || card_no) && quantity) {
@@ -186,7 +201,7 @@ exports.create = async (req, res) => {
         return res.status(400).json({ message: 'সঠিক ইমপ্লয়ী কার্ড আইডি প্রদান করুন!' });
       }
 
-      const created = await prisma.production.create({
+      const created = await prisma.pendingProduction.create({
         data: {
           unit_id: req.unitId || null,
           section_id: parseInt(section_id),
@@ -196,11 +211,15 @@ exports.create = async (req, res) => {
           production_date: pDate,
           card_no_id: parseInt(resolvedEmpId),
           quantity: parseInt(quantity),
-          processed_by: userId,
-          processed_date: new Date()
+          status: 'Pending',
+          requested_by: userId,
+          requested_at: new Date()
         }
       });
-      res.status(201).json(created);
+      res.status(201).json({
+        ...created,
+        message: 'প্রোডাকশন এন্ট্রি অ্যাপ্রুভালের জন্য পেন্ডিং তালিকায় জমা হয়েছে!'
+      });
     } else {
       res.status(400).json({ message: 'কার্ড নম্বর ও কোয়ান্টিটি প্রদান করুন!' });
     }
