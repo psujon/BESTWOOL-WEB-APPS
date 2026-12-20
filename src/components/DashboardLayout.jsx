@@ -4,8 +4,8 @@ import { Menu, LogOut, Bell, ShieldAlert, Warehouse, ChevronDown } from 'lucide-
 import Sidebar from './Sidebar';
 import { useUnit } from '../context/UnitContext';
 
-export default function DashboardLayout({ 
-  permissions, user, onLogout, sidebarOpen, setSidebarOpen 
+export default function DashboardLayout({
+  permissions, user, onLogout, sidebarOpen, setSidebarOpen
 }) {
   const location = useLocation();
   const {
@@ -16,15 +16,15 @@ export default function DashboardLayout({
     switchUnit,
     unitRefreshKey
   } = useUnit();
-  
+
   // Extract route key from pathname (e.g. "/dashboard/buyer" -> "buyer")
   const getRouteKey = () => {
     const path = location.pathname;
     if (path === '/dashboard' || path === '/dashboard/') return 'dashboard';
-    
+
     // Extract segment after /dashboard/
     const segment = path.replace(/^\/dashboard\//, '');
-    
+
     // Normalize to keys matching our tab titles dictionary
     if (segment === 'piece-rate') return 'piece_rate';
     if (segment === 'yarn-challan') return 'yarn_challan';
@@ -68,29 +68,28 @@ export default function DashboardLayout({
   return (
     <div className="flex min-h-screen relative bg-[#0b0f19]">
       {/* Sidebar Component */}
-      <Sidebar 
-        permissions={permissions} 
-        user={user} 
+      <Sidebar
+        permissions={permissions}
+        user={user}
         sidebarOpen={sidebarOpen}
         setSidebarOpen={setSidebarOpen}
       />
 
       {/* Backdrop overlay for mobile sidebar */}
       {sidebarOpen && (
-        <div 
+        <div
           className="fixed inset-0 w-screen h-screen bg-black/40 z-35 backdrop-blur-[4px] lg:hidden"
           onClick={() => setSidebarOpen(false)}
         />
       )}
 
       {/* Main Content Area */}
-      <main className={`flex-1 flex flex-col min-h-screen bg-[#0b0f19] transition-all duration-300 ${
-        sidebarOpen ? 'lg:pl-[280px]' : 'lg:pl-0'
-      }`}>
+      <main className={`flex-1 flex flex-col min-h-screen bg-[#0b0f19] transition-all duration-300 ${sidebarOpen ? 'lg:pl-[280px]' : 'lg:pl-0'
+        }`}>
         {/* Top Header */}
         <header className="h-[70px] bg-[#131b2e]/75 backdrop-blur-md border-b border-white/6 px-6 flex items-center justify-between sticky top-0 z-30">
           <div className="flex items-center gap-4">
-            <button 
+            <button
               className="p-2 border border-white/6 rounded-lg text-slate-300 hover:text-slate-100 hover:bg-white/5 transition-colors cursor-pointer flex items-center justify-center"
               onClick={() => setSidebarOpen(!sidebarOpen)}
               title={sidebarOpen ? "সাইডবার লুকান (Hide Sidebar)" : "সাইডবার দেখান (Show Sidebar)"}
@@ -108,7 +107,7 @@ export default function DashboardLayout({
             <div className="w-7 h-7 rounded-lg bg-sky-500/10 border border-sky-500/20 text-sky-400 flex items-center justify-center shrink-0">
               <Warehouse size={15} />
             </div>
-            
+
             <div className="flex flex-col">
               <div className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold leading-tight flex items-center gap-1.5">
                 <span>ইউনিট</span>
@@ -134,7 +133,7 @@ export default function DashboardLayout({
                     </option>
                     {units.map((u) => (
                       <option key={u.id} value={String(u.id)} className="bg-[#131b2e] text-slate-100 py-1 font-semibold">
-                        🏭 {u.name} {u.code ? `(${u.code})` : ''}
+                        🏭 {u.name}
                       </option>
                     ))}
                   </select>
@@ -150,7 +149,7 @@ export default function DashboardLayout({
 
           <div className="flex items-center gap-4">
             {user?.isMockMode && (
-              <div 
+              <div
                 className="flex items-center gap-1.5 bg-amber-500/10 border border-amber-500/20 text-amber-400 padding py-1.5 px-3 rounded-lg text-xs font-semibold"
                 title="MySQL disconnected."
               >
@@ -164,8 +163,8 @@ export default function DashboardLayout({
               <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-red-500" />
             </button>
 
-            <button 
-              className="bg-white/5 border border-white/6 hover:bg-white/10 text-slate-300 font-medium py-1.5 px-3 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-xs" 
+            <button
+              className="bg-white/5 border border-white/6 hover:bg-white/10 text-slate-300 font-medium py-1.5 px-3 rounded-lg transition-colors cursor-pointer flex items-center gap-1.5 text-xs"
               onClick={onLogout}
               title="লগআউট"
             >

@@ -1,7 +1,37 @@
 const { prisma } = require('../db');
 
 exports.getAll = async (req, res) => {
-  const { section_name, block_name, style_no, process_name, color_name, card_no, from_date, to_date } = req.query;
+  const { department_id, section_name, block_name, style_no, process_name, color_name, card_no, from_date, to_date, page, limit } = req.query;
+
+  const isPaginated = page !== undefined || limit !== undefined;
+  const currentPage = Math.max(1, parseInt(page, 10) || 1);
+  const pageSize = Math.min(500, Math.max(1, parseInt(limit, 10) || 100));
+  const skip = (currentPage - 1) * pageSize;
+
+  // Max 31-day date range guard when neither style_no nor card_no is provided
+  const hasStyle = !!(style_no && style_no.trim() !== '');
+  const hasCard = !!(card_no && card_no.trim() !== '');
+  if (!hasStyle && !hasCard) {
+    if (!from_date || !to_date) {
+      return res.status(400).json({
+        message: 'স্টাইল নম্বর অথবা কার্ড নম্বর না দিলে সর্বোচ্চ ৩১ দিনের তারিখ রেঞ্জ (হইতে ও পর্যন্ত তারিখ) নির্ধারণ করা বাধ্যতামূলক!'
+      });
+    }
+    const fromD = new Date(`${from_date}T00:00:00.000Z`);
+    const toD = new Date(`${to_date}T00:00:00.000Z`);
+    if (isNaN(fromD.getTime()) || isNaN(toD.getTime())) {
+      return res.status(400).json({ message: 'সঠিক তারিখ প্রদান করুন!' });
+    }
+    if (fromD > toD) {
+      return res.status(400).json({ message: 'হইতে তারিখ পর্যন্ত তারিখের চেয়ে বড় হতে পারে না!' });
+    }
+    const diffDays = Math.floor((toD - fromD) / (1000 * 60 * 60 * 24)) + 1;
+    if (diffDays > 31) {
+      return res.status(400).json({
+        message: `স্টাইল নম্বর অথবা কার্ড নম্বর না দিলে সর্বোচ্চ ৩১ দিনের ডাটা দেখা যাবে (আপনি ${diffDays} দিন নির্বাচন করেছেন)। অনুগ্রহ করে ৩১ দিনের মধ্যে তারিখ দিন অথবা স্টাইল/কার্ড নম্বর নির্বাচন করুন।`
+      });
+    }
+  }
 
   try {
     const where = {};
@@ -37,7 +67,12 @@ exports.getAll = async (req, res) => {
     }
 
     if (section_name && section_name.trim() !== '') {
-      where.section = { name: { equals: section_name.trim() } };
+      where.section = {
+        name: { equals: section_name.trim() },
+        ...(department_id && department_id.trim() !== '' ? { department_id: parseInt(department_id) } : {})
+      };
+    } else if (department_id && department_id.trim() !== '') {
+      where.section = { department_id: parseInt(department_id) };
     }
     if (style_no && style_no.trim() !== '') {
       where.style = { style_no: { equals: style_no.trim() } };
@@ -56,31 +91,42 @@ exports.getAll = async (req, res) => {
       ];
     }
 
-    const list = await prisma.production.findMany({
-      where,
-      include: {
-        section: { select: { name: true } },
-        style: { select: { style_no: true } },
-        process: { select: { process_name: true } },
-        color: { select: { color_name: true } },
-        employee: {
-          select: {
-            id: true,
-            card_no: true,
-            name: true,
-            designation: true,
-            block: { select: { id: true, name: true, code: true } }
+    const [list, aggregate] = await Promise.all([
+      prisma.production.findMany({
+        where,
+        take: pageSize,
+        skip,
+        include: {
+          section: { select: { name: true } },
+          style: { select: { style_no: true } },
+          process: { select: { process_name: true } },
+          color: { select: { color_name: true } },
+          employee: {
+            select: {
+              id: true,
+              card_no: true,
+              name: true,
+              designation: true,
+              block: { select: { id: true, name: true, code: true } }
+            }
           }
-        }
-      },
-      orderBy: { id: 'desc' }
-    });
+        },
+        orderBy: { id: 'desc' }
+      }),
+      prisma.production.aggregate({
+        where,
+        _count: { id: true },
+        _sum: { quantity: true }
+      })
+    ]);
 
     const userIds = [...new Set(list.map(p => p.processed_by).filter(Boolean))];
-    const users = await prisma.user.findMany({
-      where: { id: { in: userIds } },
-      select: { id: true, name: true, username: true }
-    });
+    const users = userIds.length > 0
+      ? await prisma.user.findMany({
+          where: { id: { in: userIds } },
+          select: { id: true, name: true, username: true }
+        })
+      : [];
     const userMap = new Map(users.map(u => [u.id, u.name || u.username]));
 
     const result = list.map(p => ({
@@ -101,6 +147,22 @@ exports.getAll = async (req, res) => {
       color: undefined,
       employee: undefined
     }));
+
+    if (isPaginated) {
+      const totalCount = aggregate._count.id || 0;
+      const totalQuantity = aggregate._sum.quantity || 0;
+      const totalPages = Math.max(1, Math.ceil(totalCount / pageSize));
+      return res.json({
+        data: result,
+        pagination: {
+          page: currentPage,
+          limit: pageSize,
+          totalCount,
+          totalPages,
+          totalQuantity
+        }
+      });
+    }
 
     res.json(result);
   } catch (err) {

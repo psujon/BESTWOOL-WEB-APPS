@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { RefreshCw, BarChart2, Filter, Search, RotateCcw, Edit, Trash2, Check, XCircle, Calendar, ChevronDown, X } from 'lucide-react';
+import { RefreshCw, BarChart2, Filter, Search, RotateCcw, Edit, Trash2, Check, XCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useUnit } from '../../context/UnitContext';
 
@@ -137,13 +137,22 @@ export default function ProductionShow({ token }) {
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
 
+  // Server-side Pagination & SQL Total States
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(100);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [totalQuantity, setTotalQuantity] = useState(0);
+
   // Dropdown Categories State
+  const [departments, setDepartments] = useState([]);
   const [sections, setSections] = useState([]);
   const [blocks, setBlocks] = useState([]);
   const [styles, setStyles] = useState([]);
   const [processes, setProcesses] = useState([]);
 
   // Filter Input States (Default Date set to Today)
+  const [searchDepartment, setSearchDepartment] = useState('');
   const [searchSection, setSearchSection] = useState('');
   const [searchBlock, setSearchBlock] = useState('');
   const [searchStyle, setSearchStyle] = useState('');
@@ -175,15 +184,56 @@ export default function ProductionShow({ token }) {
     return true;
   };
 
+  // Max 31-day date range guard when neither Style nor Card No is provided
+  const validateDateRangeGuard = (customFilters = null) => {
+    const st = customFilters ? customFilters.searchStyle : searchStyle;
+    const card = customFilters ? customFilters.searchCardNo : searchCardNo;
+    const fromD = customFilters ? customFilters.fromDate : fromDate;
+    const toD = customFilters ? customFilters.toDate : toDate;
+
+    const hasStyle = !!(st && String(st).trim() !== '');
+    const hasCard = !!(card && String(card).trim() !== '');
+
+    if (!hasStyle && !hasCard) {
+      if (!fromD || !toD) {
+        toast.error('স্টাইল নম্বর অথবা কার্ড নম্বর না দিলে সর্বোচ্চ ৩১ দিনের তারিখ রেঞ্জ (হইতে ও পর্যন্ত তারিখ) নির্বাচন করুন!', {
+          id: 'prod-show-date-guard',
+          duration: 5000
+        });
+        return false;
+      }
+      const start = new Date(`${fromD}T00:00:00.000Z`);
+      const end = new Date(`${toD}T00:00:00.000Z`);
+      if (start > end) {
+        toast.error('হইতে তারিখ পর্যন্ত তারিখের চেয়ে বড় হতে পারে না!', {
+          id: 'prod-show-date-guard',
+          duration: 4000
+        });
+        return false;
+      }
+      const diffDays = Math.floor((end - start) / (1000 * 60 * 60 * 24)) + 1;
+      if (diffDays > 31) {
+        toast.error(`স্টাইল নম্বর অথবা কার্ড নম্বর না দিলে সর্বোচ্চ ৩১ দিনের ডাটা দেখা যাবে (আপনি ${diffDays} দিন নির্বাচন করেছেন)। অনুগ্রহ করে ৩১ দিনের মধ্যে তারিখ দিন অথবা স্টাইল/কার্ড নম্বর নির্বাচন করুন!`, {
+          id: 'prod-show-date-guard',
+          duration: 5000
+        });
+        return false;
+      }
+    }
+    return true;
+  };
+
   const fetchDropdownOptions = () => {
     const headers = { 'Authorization': `Bearer ${token}` };
     Promise.all([
+      fetch('http://localhost:5000/api/departments', { headers }).then(r => r.json()),
       fetch('http://localhost:5000/api/sections', { headers }).then(r => r.json()),
       fetch('http://localhost:5000/api/blocks', { headers }).then(r => r.json()),
       fetch('http://localhost:5000/api/styles', { headers }).then(r => r.json()),
       fetch('http://localhost:5000/api/processes', { headers }).then(r => r.json())
     ])
-      .then(([secData, blkData, stData, prData]) => {
+      .then(([deptData, secData, blkData, stData, prData]) => {
+        setDepartments(Array.isArray(deptData) ? deptData : []);
         setSections(Array.isArray(secData) ? secData : []);
         setBlocks(Array.isArray(blkData) ? blkData : []);
         setStyles(Array.isArray(stData) ? stData : []);
@@ -192,11 +242,12 @@ export default function ProductionShow({ token }) {
       .catch(err => console.error('Error fetching dropdown categories:', err));
   };
 
-  // Fetch Production Records using applied filters on Search button click
-  const fetchProductionList = (customFilters = null) => {
+  // Fetch Production Records using applied filters with server-side pagination
+  const fetchProductionList = (customFilters = null, targetPage = 1, targetLimit = pageSize) => {
     setLoading(true);
     setHasSearched(true);
 
+    const dept = customFilters ? customFilters.searchDepartment : searchDepartment;
     const sec = customFilters ? customFilters.searchSection : searchSection;
     const blk = customFilters ? customFilters.searchBlock : searchBlock;
     const st = customFilters ? customFilters.searchStyle : searchStyle;
@@ -206,6 +257,9 @@ export default function ProductionShow({ token }) {
     const toD = customFilters ? customFilters.toDate : toDate;
 
     const params = new URLSearchParams();
+    params.append('page', String(targetPage));
+    params.append('limit', String(targetLimit));
+    if (dept) params.append('department_id', dept);
     if (sec) params.append('section_name', sec);
     if (blk) params.append('block_name', blk);
     if (st) params.append('style_no', st);
@@ -221,14 +275,33 @@ export default function ProductionShow({ token }) {
     }
 
     fetch(url, { headers })
-      .then(res => res.json())
-      .then(data => {
-        setProductionList(Array.isArray(data) ? data : []);
+      .then(async res => {
+        const resData = await res.json();
+        if (!res.ok) {
+          throw new Error(resData.message || 'প্রোডাকশন ডাটা লোড করতে ব্যর্থ হয়েছে');
+        }
+        return resData;
+      })
+      .then(resData => {
+        if (resData && Array.isArray(resData.data) && resData.pagination) {
+          setProductionList(resData.data);
+          setPage(resData.pagination.page);
+          setTotalCount(resData.pagination.totalCount || 0);
+          setTotalPages(resData.pagination.totalPages || 1);
+          setTotalQuantity(resData.pagination.totalQuantity || 0);
+        } else {
+          const arr = Array.isArray(resData) ? resData : [];
+          setProductionList(arr);
+          setPage(1);
+          setTotalCount(arr.length);
+          setTotalPages(1);
+          setTotalQuantity(arr.reduce((sum, item) => sum + (Number(item.quantity || item.qty) || 0), 0));
+        }
         setLoading(false);
       })
       .catch(err => {
         console.error('Error fetching production logs:', err);
-        toast.error('প্রোডাকশন ডাটা লোড করতে ব্যর্থ হয়েছে');
+        toast.error(err.message || 'প্রোডাকশন ডাটা লোড করতে ব্যর্থ হয়েছে');
         setLoading(false);
       });
   };
@@ -236,12 +309,28 @@ export default function ProductionShow({ token }) {
   const handleSearchSubmit = (e) => {
     if (e) e.preventDefault();
     if (!ensureUnitSelected()) return;
-    fetchProductionList();
+    if (!validateDateRangeGuard()) return;
+    fetchProductionList(null, 1, pageSize);
     toast.success('ফিল্টার অনুযায়ী নতুন ডাটা ফেচ করা হয়েছে!');
+  };
+
+  const handlePageChange = (newPage) => {
+    if (newPage < 1 || newPage > totalPages || newPage === page) return;
+    if (!ensureUnitSelected()) return;
+    if (!validateDateRangeGuard()) return;
+    fetchProductionList(null, newPage, pageSize);
+  };
+
+  const handlePageSizeChange = (newLimit) => {
+    setPageSize(newLimit);
+    if (hasSearched && selectedUnitId && selectedUnitId !== 'ALL') {
+      fetchProductionList(null, 1, newLimit);
+    }
   };
 
   const handleResetFilters = () => {
     const today = getTodayDateString();
+    setSearchDepartment('');
     setSearchSection('');
     setSearchBlock('');
     setSearchStyle('');
@@ -249,9 +338,11 @@ export default function ProductionShow({ token }) {
     setSearchCardNo('');
     setFromDate(today);
     setToDate(today);
+    setPage(1);
 
     if (selectedUnitId && selectedUnitId !== 'ALL') {
       fetchProductionList({
+        searchDepartment: '',
         searchSection: '',
         searchBlock: '',
         searchStyle: '',
@@ -259,9 +350,12 @@ export default function ProductionShow({ token }) {
         searchCardNo: '',
         fromDate: today,
         toDate: today
-      });
+      }, 1, pageSize);
     } else {
       setProductionList([]);
+      setTotalCount(0);
+      setTotalPages(1);
+      setTotalQuantity(0);
       setHasSearched(false);
     }
     toast.success('আজকের তারিখের ফিল্টার রিসেট করা হয়েছে!');
@@ -304,7 +398,7 @@ export default function ProductionShow({ token }) {
         toast.success('প্রোডাকশন কোয়ান্টিটি সফলভাবে আপডেট করা হয়েছে!');
         setEditingId(null);
         setSavingEdit(false);
-        fetchProductionList();
+        fetchProductionList(null, page, pageSize);
       })
       .catch(err => {
         toast.error(err.message);
@@ -327,11 +421,17 @@ export default function ProductionShow({ token }) {
         .then(() => {
           toast.success('প্রোডাকশন রেকর্ড সফলভাবে ডিলিট করা হয়েছে!');
           if (editingId === id) handleCancelEdit();
-          fetchProductionList();
+          fetchProductionList(null, page, pageSize);
         })
         .catch(err => toast.error(err.message));
     }
   };
+
+  // Department-wise serialized sections for the filter dropdown
+  const filteredSections = (searchDepartment
+    ? sections.filter(s => String(s.department_id) === String(searchDepartment))
+    : [...sections]
+  ).sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
 
   const selectedSecObj = sections.find(s => s.name === searchSection);
   const selectedStObj = styles.find(s => s.style_no === searchStyle);
@@ -346,7 +446,8 @@ export default function ProductionShow({ token }) {
     label: st.style_no
   })) || [];
 
-  const totalQuantity = productionList.reduce((sum, item) => sum + (Number(item.quantity || item.qty) || 0), 0);
+  const startRow = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
+  const endRow = Math.min(page * pageSize, totalCount);
 
   return (
     <div className="space-y-6">
@@ -359,7 +460,8 @@ export default function ProductionShow({ token }) {
         <button
           onClick={() => {
             if (!ensureUnitSelected()) return;
-            fetchProductionList();
+            if (!validateDateRangeGuard()) return;
+            fetchProductionList(null, page, pageSize);
           }}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 border border-white/6 rounded-lg text-slate-300 hover:bg-white/5 transition-colors cursor-pointer text-xs font-semibold"
         >
@@ -375,7 +477,7 @@ export default function ProductionShow({ token }) {
             <Filter size={16} className="text-sky-400" />
             <span>ফিল্টার ওয়াইজ সার্চ প্যানেল</span>
           </div>
-          {(searchSection || searchBlock || searchStyle || searchProcess || searchCardNo || fromDate || toDate) && (
+          {(searchDepartment || searchSection || searchBlock || searchStyle || searchProcess || searchCardNo || fromDate || toDate) && (
             <button
               type="button"
               onClick={handleResetFilters}
@@ -387,7 +489,26 @@ export default function ProductionShow({ token }) {
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-9 gap-2">
+          {/* Department Filter */}
+          <div>
+            <label className="block text-xs font-medium text-slate-300 mb-1.5">ডিপার্টমেন্ট</label>
+            <select
+              className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors"
+              value={searchDepartment}
+              onChange={(e) => {
+                setSearchDepartment(e.target.value);
+                setSearchSection('');
+                setSearchProcess('');
+              }}
+            >
+              <option value="">ডিপার্টমেন্ট</option>
+              {departments.map(dept => (
+                <option key={dept.id} value={dept.id}>{dept.name}</option>
+              ))}
+            </select>
+          </div>
+
           {/* Section Filter */}
           <div>
             <label className="block text-xs font-medium text-slate-300 mb-1.5">সেকশন</label>
@@ -399,8 +520,8 @@ export default function ProductionShow({ token }) {
                 setSearchProcess('');
               }}
             >
-              <option value="">সকল সেকশন</option>
-              {sections.map(sec => (
+              <option value="">সেকশন</option>
+              {filteredSections.map(sec => (
                 <option key={sec.id} value={sec.name}>{sec.name}</option>
               ))}
             </select>
@@ -414,7 +535,7 @@ export default function ProductionShow({ token }) {
               value={searchBlock}
               onChange={(e) => setSearchBlock(e.target.value)}
             >
-              <option value="">সকল ব্লক/লাইন</option>
+              <option value="">ব্লক/লাইন</option>
               {blocks.map(blk => (
                 <option key={blk.id} value={blk.name}>{blk.name}</option>
               ))}
@@ -431,7 +552,7 @@ export default function ProductionShow({ token }) {
                 setSearchStyle(val);
                 setSearchProcess('');
               }}
-              placeholder="সকল স্টাইল"
+              placeholder="স্টাইল"
             />
           </div>
 
@@ -453,7 +574,7 @@ export default function ProductionShow({ token }) {
                     ? "প্রথমে স্টাইল সিলেক্ট করুন"
                     : filteredProcesses.length === 0
                       ? "কোনো প্রসেস পাওয়া যায়নি"
-                      : "সকল প্রসেস (All)"}
+                      : "প্রসেস"}
               </option>
               {filteredProcesses.map(pr => (
                 <option key={pr.id} value={pr.process_name}>{pr.process_name}</option>
@@ -517,9 +638,16 @@ export default function ProductionShow({ token }) {
         </div>
 
         {/* Filter Summary Metrics */}
-        <div className="pt-2 flex items-center justify-between text-xs text-slate-400 border-t border-white/5">
-          <div>
-            প্রাপ্ত মোট রেকর্ড: <strong className="text-sky-400 font-bold">{productionList.length}</strong> টি
+        <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400 border-t border-white/5">
+          <div className="flex items-center gap-3 flex-wrap">
+            <span>
+              প্রাপ্ত মোট রেকর্ড: <strong className="text-sky-400 font-bold">{totalCount.toLocaleString()}</strong> টি
+            </span>
+            {totalCount > 0 && (
+              <span className="text-slate-500">
+                (দেখানো হচ্ছে {startRow.toLocaleString()}–{endRow.toLocaleString()})
+              </span>
+            )}
           </div>
           <div>
             মোট উৎপাদন পরিমাণ: <strong className="text-emerald-400 font-bold">{totalQuantity.toLocaleString()} pcs</strong>
@@ -558,7 +686,7 @@ export default function ProductionShow({ token }) {
               ) : (
                 productionList.map((item, index) => (
                   <tr key={item.id || index} className="hover:bg-white/2 transition-colors">
-                    <td className="py-3.5 px-4 text-slate-400">{index + 1}</td>
+                    <td className="py-3.5 px-4 text-slate-400">{((page - 1) * pageSize + index + 1).toLocaleString()}</td>
                     <td className="py-3.5 px-4 font-semibold text-slate-200">
                       {item.display_card_no || item.card_no || '—'}
                       {item.emp_name ? <span className="block text-[11px] font-normal text-slate-400">{item.emp_name}</span> : null}
@@ -637,6 +765,64 @@ export default function ProductionShow({ token }) {
               )}
             </tbody>
           </table>
+
+          {/* Server-Side Pagination Controls */}
+          {totalCount > 0 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-[#131b2e]/90 border-t border-white/6 text-xs text-slate-300">
+              <div className="flex items-center gap-2">
+                <span className="text-slate-400">প্রতি পেজে:</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => handlePageSizeChange(parseInt(e.target.value, 10))}
+                  className="bg-[#0b0f19] border border-white/10 rounded-lg px-2 py-1 text-slate-100 text-xs focus:outline-none focus:border-sky-500 cursor-pointer"
+                >
+                  <option value={50}>50</option>
+                  <option value={100}>100</option>
+                  <option value={200}>200</option>
+                </select>
+                <span className="text-slate-400 ml-1">
+                  পেজ <strong className="text-sky-400">{page.toLocaleString()}</strong> / {totalPages.toLocaleString()}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(1)}
+                  disabled={page <= 1}
+                  className="px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  প্রথম
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(page - 1)}
+                  disabled={page <= 1}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <ChevronLeft size={14} />
+                  <span>পূর্ববর্তী</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(page + 1)}
+                  disabled={page >= totalPages}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  <span>পরবর্তী</span>
+                  <ChevronRight size={14} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handlePageChange(totalPages)}
+                  disabled={page >= totalPages}
+                  className="px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                >
+                  শেষ
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
