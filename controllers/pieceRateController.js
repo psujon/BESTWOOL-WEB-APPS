@@ -2,7 +2,11 @@ const { prisma } = require('../db');
 
 exports.getAll = async (req, res) => {
   try {
-    const { month, year, date, start_date, end_date, search, department_id, section_id, style_id, process_id } = req.query;
+    const { month, year, date, start_date, end_date, search, department_id, section_id, style_id, process_id, page, limit } = req.query;
+    const isPaginated = page !== undefined || limit !== undefined;
+    const currentPage = Math.max(1, parseInt(page, 10) || 1);
+    const pageSize = Math.min(500, Math.max(1, parseInt(limit, 10) || 100));
+    const skip = (currentPage - 1) * pageSize;
     const where = {};
 
     // Specific filters
@@ -87,16 +91,20 @@ exports.getAll = async (req, res) => {
       where.OR = orConditions;
     }
 
-    const list = await prisma.pieceRate.findMany({
-      where,
-      include: {
-        section: { select: { name: true } },
-        style: { select: { style_no: true } },
-        process: { select: { process_name: true } },
-        color: { select: { color_name: true } }
-      },
-      orderBy: { id: 'desc' }
-    });
+    const [list, totalCount] = await Promise.all([
+      prisma.pieceRate.findMany({
+        where,
+        ...(isPaginated ? { take: pageSize, skip } : {}),
+        include: {
+          section: { select: { name: true } },
+          style: { select: { style_no: true } },
+          process: { select: { process_name: true } },
+          color: { select: { color_name: true } }
+        },
+        orderBy: { id: 'desc' }
+      }),
+      isPaginated ? prisma.pieceRate.count({ where }) : Promise.resolve(0)
+    ]);
 
     const result = list.map(pr => ({
       ...pr,
@@ -109,6 +117,19 @@ exports.getAll = async (req, res) => {
       process: undefined,
       color: undefined
     }));
+
+    if (isPaginated) {
+      return res.json({
+        data: result,
+        pagination: {
+          page: currentPage,
+          limit: pageSize,
+          totalCount,
+          totalPages: Math.max(1, Math.ceil(totalCount / pageSize))
+        }
+      });
+    }
+
     res.json(result);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -254,6 +275,14 @@ exports.bulkProcessProductionRates = async (req, res) => {
     const { department_id, section_id, start_date, end_date } = req.body;
     const userId = req.user ? req.user.id : null;
 
+    if (!req.unitId) {
+      return res.status(400).json({ message: 'বাল্ক প্রোডাকশন রেট প্রসেস করার আগে ন্যাববার থেকে একটি নির্দিষ্ট ইউনিট সিলেক্ট করুন!' });
+    }
+
+    if (!department_id || String(department_id).trim() === '' || !section_id || String(section_id).trim() === '') {
+      return res.status(400).json({ message: 'ডিপার্টমেন্ট এবং সেকশন নির্বাচন করা বাধ্যতামূলক!' });
+    }
+
     if (!start_date || !end_date) {
       return res.status(400).json({ message: 'শুরুর তারিখ এবং শেষ তারিখ প্রদান করা বাধ্যতামূলক!' });
     }
@@ -272,53 +301,32 @@ exports.bulkProcessProductionRates = async (req, res) => {
     // Effective date will be start date as requested
     const targetEffectiveDate = new Date(start_date + 'T00:00:00.000Z');
 
-    // 1. Filter production entries within date range (and section or department if specified)
+    // 1. Filter production entries by Unit + Section + Date Range using SQL GROUP BY
     const prodWhere = {
+      unit_id: req.unitId,
+      section_id: parseInt(section_id),
       production_date: {
         gte: startDate,
         lte: endDate
       }
     };
-    if (section_id && String(section_id).trim() !== '') {
-      prodWhere.section_id = parseInt(section_id);
-    } else if (department_id && String(department_id).trim() !== '') {
-      prodWhere.section = { department_id: parseInt(department_id) };
-    }
 
-    const productions = await prisma.production.findMany({
-      where: prodWhere,
-      select: {
-        section_id: true,
-        style_id: true,
-        process_id: true
-      }
+    const groupedCombos = await prisma.production.groupBy({
+      by: ['section_id', 'style_id', 'process_id'],
+      where: prodWhere
     });
 
-    if (!productions || productions.length === 0) {
-      return res.status(404).json({
-        message: 'নির্বাচিত তারিখ, ডিপার্টমেন্ট বা সেকশনের মধ্যে প্রোডাকশন টেবিলে কোনো ডাটা পাওয়া যায়নি!'
-      });
-    }
+    const combos = groupedCombos
+      .filter(p => p.section_id && p.style_id && p.process_id)
+      .map(p => ({
+        section_id: p.section_id,
+        style_id: p.style_id,
+        process_id: p.process_id
+      }));
 
-    // 2. Group into unique combos: section_id, style_id, process_id
-    const comboMap = new Map();
-    productions.forEach(p => {
-      if (p.section_id && p.style_id && p.process_id) {
-        const key = `${p.section_id}_${p.style_id}_${p.process_id}`;
-        if (!comboMap.has(key)) {
-          comboMap.set(key, {
-            section_id: p.section_id,
-            style_id: p.style_id,
-            process_id: p.process_id
-          });
-        }
-      }
-    });
-
-    const combos = Array.from(comboMap.values());
     if (combos.length === 0) {
-      return res.status(400).json({
-        message: 'প্রোডাকশন টেবিল থেকে কোনো সেকশন, স্টাইল ও প্রসেস কম্বিনেশন পাওয়া যায়নি!'
+      return res.status(404).json({
+        message: 'নির্বাচিত ইউনিট, তারিখ, ডিপার্টমেন্ট ও সেকশনের মধ্যে প্রোডাকশন টেবিলে কোনো ডাটা পাওয়া যায়নি!'
       });
     }
 

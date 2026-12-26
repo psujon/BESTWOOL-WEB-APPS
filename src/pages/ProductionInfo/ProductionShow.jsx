@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { RefreshCw, BarChart2, Filter, Search, RotateCcw, Edit, Trash2, Check, XCircle, Calendar, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useUnit } from '../../context/UnitContext';
@@ -15,6 +15,7 @@ function SearchableSelect({
   const wrapperRef = useRef(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     function handleClickOutside(event) {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
         setIsOpen(false);
@@ -22,17 +23,25 @@ function SearchableSelect({
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  }, [isOpen]);
 
-  const selectedOption = options.find((opt) => String(opt.id) === String(value));
+  const selectedOption = useMemo(
+    () => options.find((opt) => String(opt.id) === String(value)),
+    [options, value]
+  );
 
-  const filteredOptions = options.filter((opt) => {
+  const filteredOptions = useMemo(() => {
     const term = searchTerm.toLowerCase().trim();
-    if (!term) return true;
-    const labelMatch = opt.label && String(opt.label).toLowerCase().includes(term);
-    const subMatch = opt.sublabel && String(opt.sublabel).toLowerCase().includes(term);
-    return labelMatch || subMatch;
-  });
+    if (!term) return options;
+    return options.filter((opt) => {
+      const labelMatch = opt.label && String(opt.label).toLowerCase().includes(term);
+      const subMatch = opt.sublabel && String(opt.sublabel).toLowerCase().includes(term);
+      return labelMatch || subMatch;
+    });
+  }, [options, searchTerm]);
+
+  const MAX_VISIBLE = 80;
+  const visibleOptions = filteredOptions.slice(0, MAX_VISIBLE);
 
   return (
     <div className={`relative ${isOpen ? 'z-50' : 'z-10'}`} ref={wrapperRef}>
@@ -73,27 +82,34 @@ function SearchableSelect({
 
       {isOpen && (
         <div className="absolute z-[9999] left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-[#0f172a] border border-white/10 rounded-xl shadow-2xl backdrop-blur-xl py-1 divide-y divide-white/5">
-          {filteredOptions.length > 0 ? (
-            filteredOptions.map((opt) => {
-              const isSelected = String(opt.id) === String(value);
-              return (
-                <div
-                  key={opt.id}
-                  onClick={() => {
-                    onChange(opt.id);
-                    setIsOpen(false);
-                    setSearchTerm('');
-                  }}
-                  className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-200 transition-colors flex items-center justify-between ${isSelected ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-200'
-                    }`}
-                >
-                  <span className="truncate">{opt.label}</span>
-                  {opt.sublabel && (
-                    <span className="text-[10px] text-slate-400 ml-2 shrink-0">{opt.sublabel}</span>
-                  )}
+          {visibleOptions.length > 0 ? (
+            <>
+              {visibleOptions.map((opt) => {
+                const isSelected = String(opt.id) === String(value);
+                return (
+                  <div
+                    key={opt.id}
+                    onClick={() => {
+                      onChange(opt.id);
+                      setIsOpen(false);
+                      setSearchTerm('');
+                    }}
+                    className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-200 transition-colors flex items-center justify-between ${isSelected ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-200'
+                      }`}
+                  >
+                    <span className="truncate">{opt.label}</span>
+                    {opt.sublabel && (
+                      <span className="text-[10px] text-slate-400 ml-2 shrink-0">{opt.sublabel}</span>
+                    )}
+                  </div>
+                );
+              })}
+              {filteredOptions.length > MAX_VISIBLE && (
+                <div className="px-3 py-2 text-[10px] text-sky-400/80 text-center bg-[#0b0f19]/60">
+                  আরও {(filteredOptions.length - MAX_VISIBLE).toLocaleString()} টি স্টাইল আছে — টাইপ করে খুঁজুন
                 </div>
-              );
-            })
+              )}
+            </>
           ) : (
             <div className="px-3 py-3 text-xs text-slate-500 text-center">
               কোনো ফলাফল পাওয়া যায়নি
@@ -229,15 +245,13 @@ export default function ProductionShow({ token }) {
       fetch('http://localhost:5000/api/departments', { headers }).then(r => r.json()),
       fetch('http://localhost:5000/api/sections', { headers }).then(r => r.json()),
       fetch('http://localhost:5000/api/blocks', { headers }).then(r => r.json()),
-      fetch('http://localhost:5000/api/styles', { headers }).then(r => r.json()),
-      fetch('http://localhost:5000/api/processes', { headers }).then(r => r.json())
+      fetch('http://localhost:5000/api/styles?status=Active', { headers }).then(r => r.json())
     ])
-      .then(([deptData, secData, blkData, stData, prData]) => {
+      .then(([deptData, secData, blkData, stData]) => {
         setDepartments(Array.isArray(deptData) ? deptData : []);
         setSections(Array.isArray(secData) ? secData : []);
         setBlocks(Array.isArray(blkData) ? blkData : []);
         setStyles(Array.isArray(stData) ? stData : []);
-        setProcesses(Array.isArray(prData) ? prData : []);
       })
       .catch(err => console.error('Error fetching dropdown categories:', err));
   };
@@ -436,15 +450,29 @@ export default function ProductionShow({ token }) {
   const selectedSecObj = sections.find(s => s.name === searchSection);
   const selectedStObj = styles.find(s => s.style_no === searchStyle);
 
-  // Section + Style wise process filter
-  const filteredProcesses = (searchSection && searchStyle && selectedSecObj && selectedStObj)
-    ? processes.filter(p => p.section_id === selectedSecObj.id && p.style_id === selectedStObj.id)
-    : [];
+  // Fetch ONLY Active processes on-demand when both Section & Style are selected
+  useEffect(() => {
+    if (!selectedSecObj || !selectedStObj) {
+      setProcesses([]);
+      return;
+    }
+    fetch(`http://localhost:5000/api/processes?section_id=${selectedSecObj.id}&style_id=${selectedStObj.id}&status=Active&active_style_only=true`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    })
+      .then(r => r.json())
+      .then(data => setProcesses(Array.isArray(data) ? data : []))
+      .catch(() => setProcesses([]));
+  }, [token, selectedSecObj?.id, selectedStObj?.id]);
 
-  const styleOptions = styles?.map((st) => ({
-    id: st.style_no,
-    label: st.style_no
-  })) || [];
+  // Section + Style wise Active process load
+  const filteredProcesses = processes;
+
+  const styleOptions = useMemo(() => (
+    styles?.map((st) => ({
+      id: st.style_no,
+      label: st.style_no
+    })) || []
+  ), [styles]);
 
   const startRow = totalCount === 0 ? 0 : (page - 1) * pageSize + 1;
   const endRow = Math.min(page * pageSize, totalCount);

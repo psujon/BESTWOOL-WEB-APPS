@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { DollarSign, Edit, Trash2, XCircle, Search, AlertCircle, ChevronDown, X, Calendar, RotateCcw, Zap, CheckCircle, Loader2, Sparkles, Building2, Layers, Check } from 'lucide-react';
+import { DollarSign, Edit, Trash2, XCircle, Search, AlertCircle, ChevronDown, ChevronLeft, ChevronRight, X, Calendar, RotateCcw, Zap, CheckCircle, Loader2, Sparkles, Building2, Layers, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useUnit } from '../../context/UnitContext';
 
@@ -8,13 +8,15 @@ function SearchableSelect({
   value,
   onChange,
   placeholder = 'Select...',
-  required = false
+  required = false,
+  compact = false
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const wrapperRef = useRef(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     function handleClickOutside(event) {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
         setIsOpen(false);
@@ -22,24 +24,34 @@ function SearchableSelect({
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  }, [isOpen]);
 
-  const selectedOption = options.find((opt) => String(opt.id) === String(value));
+  const selectedOption = useMemo(
+    () => options.find((opt) => String(opt.id) === String(value)),
+    [options, value]
+  );
 
-  const filteredOptions = options.filter((opt) => {
+  const filteredOptions = useMemo(() => {
     const term = searchTerm.toLowerCase().trim();
-    if (!term) return true;
-    const labelMatch = opt.label && String(opt.label).toLowerCase().includes(term);
-    const subMatch = opt.sublabel && String(opt.sublabel).toLowerCase().includes(term);
-    return labelMatch || subMatch;
-  });
+    if (!term) return options;
+    return options.filter((opt) => {
+      const labelMatch = opt.label && String(opt.label).toLowerCase().includes(term);
+      const subMatch = opt.sublabel && String(opt.sublabel).toLowerCase().includes(term);
+      return labelMatch || subMatch;
+    });
+  }, [options, searchTerm]);
+
+  const MAX_VISIBLE = 80;
+  const visibleOptions = filteredOptions.slice(0, MAX_VISIBLE);
 
   return (
     <div className={`relative ${isOpen ? 'z-50' : 'z-10'}`} ref={wrapperRef}>
       <div className="relative">
         <input
           type="text"
-          className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 pr-8 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors cursor-pointer"
+          className={compact
+            ? "w-full bg-[#0b0f19]/70 border border-white/10 rounded-xl py-1.5 px-2.5 pr-7 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors cursor-pointer placeholder:text-slate-300 font-medium"
+            : "w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 pr-8 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors cursor-pointer"}
           placeholder={placeholder}
           value={isOpen ? searchTerm : (selectedOption ? selectedOption.label : '')}
           onFocus={() => {
@@ -61,39 +73,46 @@ function SearchableSelect({
               setSearchTerm('');
               setIsOpen(false);
             }}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-400 transition-colors p-0.5 rounded-full cursor-pointer"
+            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-400 transition-colors p-0.5 rounded-full cursor-pointer"
             title="রিসেট করুন"
           >
-            <X size={14} />
+            <X size={compact ? 12 : 14} />
           </button>
         ) : (
-          <ChevronDown size={14} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
+          <ChevronDown size={compact ? 12 : 14} className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none" />
         )}
       </div>
 
       {isOpen && (
-        <div className="absolute z-[9999] left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-[#0f172a] border border-white/10 rounded-xl shadow-2xl backdrop-blur-xl py-1 divide-y divide-white/5">
-          {filteredOptions.length > 0 ? (
-            filteredOptions.map((opt) => {
-              const isSelected = String(opt.id) === String(value);
-              return (
-                <div
-                  key={opt.id}
-                  onClick={() => {
-                    onChange(opt.id);
-                    setIsOpen(false);
-                    setSearchTerm('');
-                  }}
-                  className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-200 transition-colors flex items-center justify-between ${isSelected ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-200'
-                    }`}
-                >
-                  <span className="truncate">{opt.label}</span>
-                  {opt.sublabel && (
-                    <span className="text-[10px] text-slate-400 ml-2 shrink-0">{opt.sublabel}</span>
-                  )}
+        <div className="absolute z-[9999] left-0 right-0 min-w-[200px] mt-1 max-h-60 overflow-y-auto bg-[#0f172a] border border-white/10 rounded-xl shadow-2xl backdrop-blur-xl py-1 divide-y divide-white/5">
+          {visibleOptions.length > 0 ? (
+            <>
+              {visibleOptions.map((opt) => {
+                const isSelected = String(opt.id) === String(value);
+                return (
+                  <div
+                    key={opt.id}
+                    onClick={() => {
+                      onChange(opt.id);
+                      setIsOpen(false);
+                      setSearchTerm('');
+                    }}
+                    className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-200 transition-colors flex items-center justify-between ${isSelected ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-200'
+                      }`}
+                  >
+                    <span className="truncate">{opt.label}</span>
+                    {opt.sublabel && (
+                      <span className="text-[10px] text-slate-400 ml-2 shrink-0">{opt.sublabel}</span>
+                    )}
+                  </div>
+                );
+              })}
+              {filteredOptions.length > MAX_VISIBLE && (
+                <div className="px-3 py-2 text-[10px] text-sky-400/80 text-center bg-[#0b0f19]/60">
+                  আরও {(filteredOptions.length - MAX_VISIBLE).toLocaleString()} টি স্টাইল আছে — টাইপ করে খুঁজুন
                 </div>
-              );
-            })
+              )}
+            </>
           ) : (
             <div className="px-3 py-3 text-xs text-slate-500 text-center">
               কোনো ফলাফল পাওয়া যায়নি
@@ -146,9 +165,16 @@ export default function PieceRate({ token }) {
   const [departments, setDepartments] = useState([]);
   const [sections, setSections] = useState([]);
   const [styles, setStyles] = useState([]);
-  const [processes, setProcesses] = useState([]);
+  const [formProcesses, setFormProcesses] = useState([]);
+  const [filterProcesses, setFilterProcesses] = useState([]);
   const [loading, setLoading] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
+
+  // Server-side Pagination States
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(100);
+  const [totalCount, setTotalCount] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
 
   // Form Fields (left sidebar)
   const [departmentId, setDepartmentId] = useState('');
@@ -197,16 +223,36 @@ export default function PieceRate({ token }) {
   }, [sections, bulkDepartmentId]);
 
   const handleOpenBulkModal = () => {
+    if (!selectedUnitId || selectedUnitId === 'ALL') {
+      toast.error('বাল্ক প্রোডাকশন রেট প্রসেস করার আগে উপরের ন্যাববার থেকে যে কোনো একটি ইউনিট সিলেক্ট করুন!', {
+        id: 'bulk-unit-required',
+        duration: 4000
+      });
+      return;
+    }
     setBulkStartDate(`${currentRunningMonth}-01`);
     setBulkEndDate(getTodayDateString());
-    setBulkDepartmentId('');
-    setBulkSectionId(filterSection || '');
+    setBulkDepartmentId(filterDepartment || '');
+    setBulkSectionId(filterDepartment ? (filterSection || '') : '');
     setBulkResult(null);
     setIsBulkModalOpen(true);
   };
 
   const handleBulkProcess = async (e) => {
     e.preventDefault();
+    if (!selectedUnitId || selectedUnitId === 'ALL') {
+      toast.error('বাল্ক প্রোডাকশন রেট প্রসেস করার আগে উপরের ন্যাববার থেকে যে কোনো একটি ইউনিট সিলেক্ট করুন!', {
+        id: 'bulk-unit-required',
+        duration: 4000
+      });
+      return;
+    }
+
+    if (!bulkDepartmentId || !bulkSectionId) {
+      toast.error('অনুগ্রহ করে ডিপার্টমেন্ট এবং সেকশন উভয়ই নির্বাচন করুন!');
+      return;
+    }
+
     if (!bulkStartDate || !bulkEndDate) {
       toast.error('দয়া করে শুরুর তারিখ এবং শেষ তারিখ প্রদান করুন!');
       return;
@@ -225,11 +271,12 @@ export default function PieceRate({ token }) {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
+          'Authorization': `Bearer ${token}`,
+          'x-unit-id': selectedUnitId
         },
         body: JSON.stringify({
-          department_id: bulkDepartmentId || null,
-          section_id: bulkSectionId || null,
+          department_id: bulkDepartmentId,
+          section_id: bulkSectionId,
           start_date: bulkStartDate,
           end_date: bulkEndDate
         })
@@ -242,12 +289,6 @@ export default function PieceRate({ token }) {
 
       setBulkResult(data);
       toast.success(data.message || 'বাল্ক প্রোডাকশন রেট সফলভাবে প্রসেস হয়েছে!', { duration: 5000 });
-
-      // Automatically set date filter to target date range and reload rates
-      setFilterStartDate(bulkStartDate);
-      setFilterEndDate(bulkEndDate);
-      setHasSearched(true);
-      fetchRates(bulkStartDate, bulkEndDate, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment);
     } catch (err) {
       toast.error(err.message);
     } finally {
@@ -263,20 +304,16 @@ export default function PieceRate({ token }) {
     return list.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
   }, [sections, filterDepartment]);
 
-  // Processes filtered for the filter bar (optionally scoped by selected department/section/style in filter)
+  // Active processes filtered for the filter bar (loaded on-demand by selected section)
   const tableProcessOptions = useMemo(() => {
-    const allowedSectionIds = filterDepartment
-      ? new Set(tableFilteredSections.map(s => s.id))
-      : null;
-    return processes.filter(p => {
-      if (filterSection && p.section_id !== parseInt(filterSection)) return false;
-      if (!filterSection && allowedSectionIds && !allowedSectionIds.has(p.section_id)) return false;
+    if (!filterSection) return [];
+    return filterProcesses.filter(p => {
       if (filterStyle && p.style_id !== parseInt(filterStyle)) return false;
       return true;
     });
-  }, [processes, filterDepartment, tableFilteredSections, filterSection, filterStyle]);
+  }, [filterProcesses, filterSection, filterStyle]);
 
-  // Fetch rates directly from backend database with all active filters
+  // Fetch rates directly from backend database with all active filters & pagination
   const fetchRates = (
     startDateVal = filterStartDate,
     endDateVal = filterEndDate,
@@ -284,11 +321,15 @@ export default function PieceRate({ token }) {
     styleVal = filterStyle,
     procVal = filterProcess,
     searchVal = searchQuery,
-    deptVal = filterDepartment
+    deptVal = filterDepartment,
+    pageVal = 1,
+    limitVal = pageSize
   ) => {
     setLoading(true);
     setHasSearched(true);
     const params = new URLSearchParams();
+    params.append('page', String(pageVal));
+    params.append('limit', String(limitVal));
 
     if (startDateVal && startDateVal.trim() !== '' && endDateVal && endDateVal.trim() !== '') {
       params.append('start_date', startDateVal.trim());
@@ -315,8 +356,19 @@ export default function PieceRate({ token }) {
 
     fetch(url, { headers })
       .then(res => res.json())
-      .then(data => {
-        setRates(Array.isArray(data) ? data : []);
+      .then(resData => {
+        if (resData && Array.isArray(resData.data) && resData.pagination) {
+          setRates(resData.data);
+          setPage(resData.pagination.page);
+          setTotalCount(resData.pagination.totalCount || 0);
+          setTotalPages(resData.pagination.totalPages || 1);
+        } else {
+          const arr = Array.isArray(resData) ? resData : [];
+          setRates(arr);
+          setPage(1);
+          setTotalCount(arr.length);
+          setTotalPages(1);
+        }
         setLoading(false);
       })
       .catch(err => {
@@ -361,38 +413,54 @@ export default function PieceRate({ token }) {
       .catch(err => console.error('Error fetching styles:', err));
   };
 
-  const fetchProcesses = () => {
-    fetch('http://localhost:5000/api/processes', {
-      headers: {
-        'Authorization': `Bearer ${token}`,
-        'Cache-Control': 'no-cache'
-      }
-    })
-      .then(res => res.json())
-      .then(data => setProcesses(Array.isArray(data) ? data : []))
-      .catch(err => console.error('Error fetching processes:', err));
-  };
-
+  // Load master dropdowns ONCE on mount (never on every filter/search keystroke!)
   useEffect(() => {
-    // Default data load is stopped per requirement: rates will only load upon explicit search
     fetchDepartments();
     fetchSections();
     fetchStyles();
-    fetchProcesses();
 
-    const handleUnitChange = (e) => {
+    const handleUnitChange = () => {
       fetchDepartments();
       fetchSections();
       fetchStyles();
-      fetchProcesses();
-      const nextUnit = e?.detail || localStorage.getItem('bw_selected_unit') || 'ALL';
-      if (hasSearched && nextUnit && nextUnit !== 'ALL') {
-        fetchRates();
-      }
     };
     window.addEventListener('unit-changed', handleUnitChange);
     return () => window.removeEventListener('unit-changed', handleUnitChange);
-  }, [token, selectedUnitId, hasSearched, filterStartDate, filterEndDate, filterDepartment, filterSection, filterStyle, filterProcess, searchQuery]);
+  }, [token]);
+
+  // Fetch ONLY Active processes of Active styles for the selected Form section
+  useEffect(() => {
+    if (!sectionId) {
+      setFormProcesses([]);
+      return;
+    }
+    fetch(`http://localhost:5000/api/processes?section_id=${sectionId}&status=Active&active_style_only=true`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    })
+      .then(res => res.json())
+      .then(data => setFormProcesses(Array.isArray(data) ? data : []))
+      .catch(err => {
+        console.error('Error fetching form processes:', err);
+        setFormProcesses([]);
+      });
+  }, [token, sectionId]);
+
+  // Fetch ALL processes (Active + Inactive) for the selected Filter Bar section so any rate can be searched
+  useEffect(() => {
+    if (!filterSection) {
+      setFilterProcesses([]);
+      return;
+    }
+    fetch(`http://localhost:5000/api/processes?section_id=${filterSection}`, {
+      headers: { 'Authorization': `Bearer ${token}` }
+    })
+      .then(res => res.json())
+      .then(data => setFilterProcesses(Array.isArray(data) ? data : []))
+      .catch(err => {
+        console.error('Error fetching filter processes:', err);
+        setFilterProcesses([]);
+      });
+  }, [token, filterSection]);
 
   const ensureUnitSelected = () => {
     if (!selectedUnitId || selectedUnitId === 'ALL') {
@@ -408,8 +476,21 @@ export default function PieceRate({ token }) {
   const handleSearchSubmit = (e) => {
     if (e) e.preventDefault();
     if (!ensureUnitSelected()) return;
-    fetchRates(filterStartDate, filterEndDate, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment);
+    fetchRates(filterStartDate, filterEndDate, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment, 1, pageSize);
     toast.success('ডাটাবেজ থেকে ডাটা খোঁজা হচ্ছে...', { id: 'rate-search' });
+  };
+
+  const handlePageChange = (newPage) => {
+    if (newPage < 1 || newPage > totalPages || newPage === page) return;
+    if (!ensureUnitSelected()) return;
+    fetchRates(filterStartDate, filterEndDate, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment, newPage, pageSize);
+  };
+
+  const handlePageSizeChange = (newLimit) => {
+    setPageSize(newLimit);
+    if (hasSearched && selectedUnitId && selectedUnitId !== 'ALL') {
+      fetchRates(filterStartDate, filterEndDate, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment, 1, newLimit);
+    }
   };
 
   const handleResetAllFilters = () => {
@@ -421,6 +502,9 @@ export default function PieceRate({ token }) {
     setFilterProcess('');
     setSearchQuery('');
     setRates([]);
+    setPage(1);
+    setTotalCount(0);
+    setTotalPages(1);
     setHasSearched(false);
     setInlineEditingId(null);
     toast.success('ফিল্টার রিসেট করা হয়েছে!');
@@ -636,12 +720,14 @@ export default function PieceRate({ token }) {
     }
   };
 
-  // Options formatting for SearchableSelect
-  const styleOptions = styles?.map((st) => ({
-    id: st.id,
-    label: st.style_no,
-    sublabel: st.buyer_name ? `(${st.buyer_name})` : ''
-  })) || [];
+  // Memoized options formatting for SearchableSelect (Active styles only)
+  const styleOptions = useMemo(() => (
+    styles?.map((st) => ({
+      id: st.id,
+      label: st.style_no,
+      sublabel: st.buyer_name ? `(${st.buyer_name})` : ''
+    })) || []
+  ), [styles]);
 
   // Department wise section load (serialized A-Z / numeric, with editing fallback)
   const formFilteredSections = useMemo(() => {
@@ -660,7 +746,7 @@ export default function PieceRate({ token }) {
     );
   }, [sections, departmentId, sectionId]);
 
-  // Section + Style wise process load (dynamic with editing fallback)
+  // Section + Style wise Active process load (from section-scoped formProcesses)
   const formFilteredProcesses = useMemo(() => {
     if (!sectionId) return [];
 
@@ -669,18 +755,18 @@ export default function PieceRate({ token }) {
     const procIdNum = processId ? parseInt(processId) : null;
 
     // 1. First priority: Exact match of section and style
-    const exactMatches = processes.filter(
+    const exactMatches = formProcesses.filter(
       p => p.section_id === secIdNum && (!styleIdNum || p.style_id === styleIdNum)
     );
 
-    // 2. Fallback: If no exact matches for this style, load all processes under this section
+    // 2. Fallback: If no exact matches for this style, load all active processes under this section
     let list = exactMatches.length > 0
       ? exactMatches
-      : processes.filter(p => p.section_id === secIdNum);
+      : formProcesses.filter(p => p.section_id === secIdNum);
 
     // 3. Guarantee that the active/editing processId is always present in the options list
     if (procIdNum) {
-      const currentProc = processes.find(p => p.id === procIdNum);
+      const currentProc = formProcesses.find(p => p.id === procIdNum);
       if (currentProc && !list.some(p => p.id === currentProc.id)) {
         list = [currentProc, ...list];
       }
@@ -690,7 +776,7 @@ export default function PieceRate({ token }) {
     const uniqueMap = new Map();
     list.forEach(p => uniqueMap.set(p.id, p));
     return Array.from(uniqueMap.values());
-  }, [processes, sectionId, styleId, processId]);
+  }, [formProcesses, sectionId, styleId, processId]);
 
   return (
     <div className="space-y-6">
@@ -845,11 +931,11 @@ export default function PieceRate({ token }) {
                     ? 'ডাটা সার্চ পেন্ডিং'
                     : filterStartDate && filterEndDate
                       ? (filterStartDate === filterEndDate
-                        ? `তারিখ (${filterStartDate}): ${rates.length} টি`
-                        : `তারিখ (${filterStartDate} হতে ${filterEndDate}): ${rates.length} টি`)
+                        ? `তারিখ (${filterStartDate}): ${totalCount.toLocaleString()} টি`
+                        : `তারিখ (${filterStartDate} হতে ${filterEndDate}): ${totalCount.toLocaleString()} টি`)
                       : filterStartDate
-                        ? `তারিখ (${filterStartDate}): ${rates.length} টি`
-                        : `মোট প্রাপ্ত ডাটা: ${rates.length} টি`}
+                        ? `তারিখ (${filterStartDate}): ${totalCount.toLocaleString()} টি`
+                        : `মোট প্রাপ্ত ডাটা: ${totalCount.toLocaleString()} টি`}
                 </span>
                 {/* Quick Date Presets */}
                 <button
@@ -1005,39 +1091,31 @@ export default function PieceRate({ token }) {
                 <ChevronDown size={12} className="text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
               </div>
 
-              {/* 4. Style Filter Dropdown */}
-              <div className="relative flex items-center bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs shrink-0 hover:border-sky-500/40 transition-colors">
-                <select
+              {/* 5. Style Filter Searchable Dropdown (Active styles only, capped DOM) */}
+              <div className="w-[140px] shrink-0">
+                <SearchableSelect
+                  compact
+                  options={styleOptions}
                   value={filterStyle}
-                  onChange={(e) => {
-                    setFilterStyle(e.target.value);
+                  onChange={(val) => {
+                    setFilterStyle(val);
                     setFilterProcess('');
                   }}
-                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none max-w-[125px] truncate"
-                  title="স্টাইল ফিল্টার করুন"
-                >
-                  <option value="" className="bg-[#131b2e] text-slate-300">
-                    স্টাইল
-                  </option>
-                  {styles.map((st) => (
-                    <option key={st.id} value={st.id} className="bg-[#131b2e] text-slate-100">
-                      {st.style_no}
-                    </option>
-                  ))}
-                </select>
-                <ChevronDown size={12} className="text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
+                  placeholder="স্টাইল"
+                />
               </div>
 
-              {/* 5. Process Filter Dropdown */}
+              {/* 6. Process Filter Dropdown (Loaded on-demand when Section is selected) */}
               <div className="relative flex items-center bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs shrink-0 hover:border-sky-500/40 transition-colors">
                 <select
                   value={filterProcess}
                   onChange={(e) => setFilterProcess(e.target.value)}
-                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none max-w-[130px] truncate"
+                  disabled={!filterSection}
+                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none max-w-[130px] truncate disabled:opacity-50 disabled:cursor-not-allowed"
                   title="প্রসেস ফিল্টার করুন"
                 >
                   <option value="" className="bg-[#131b2e] text-slate-300">
-                    প্রসেস
+                    {!filterSection ? 'প্রথমে সেকশন' : 'প্রসেস'}
                   </option>
                   {tableProcessOptions.map((p) => (
                     <option key={p.id} value={p.id} className="bg-[#131b2e] text-slate-100">
@@ -1105,16 +1183,35 @@ export default function PieceRate({ token }) {
             </div>
           ) : (
             <div className="border border-white/6 rounded-2xl overflow-hidden bg-[#18223c]/75 backdrop-blur-md overflow-x-auto shadow-xl">
-              <table className="w-full border-collapse text-left text-sm">
+              {hasSearched && (
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#131b2e]/70 border-b border-white/6 text-xs text-slate-300">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span>
+                      টেবিলে লোড হয়েছে: <strong className="text-emerald-400 font-bold">{rates.length.toLocaleString()}</strong> টি
+                    </span>
+                    {totalCount > 0 && (
+                      <span className="text-slate-400">
+                        (দেখানো হচ্ছে <strong className="text-sky-400">{((page - 1) * pageSize + 1).toLocaleString()}–{Math.min(page * pageSize, totalCount).toLocaleString()}</strong> / মোট <strong className="text-slate-200">{totalCount.toLocaleString()}</strong> টি)
+                      </span>
+                    )}
+                  </div>
+                  {totalCount > 0 && (
+                    <span className="text-slate-400">
+                      পেজ <strong className="text-sky-400">{page.toLocaleString()}</strong> / {totalPages.toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              )}
+              <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="bg-[#131b2e] border-b border-white/6">
-                    <th className="py-3 px-4 text-slate-300 font-semibold">ক্রমিক</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">সেকশন</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">স্টাইল নম্বর</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">প্রসেস</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">রেট</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">কার্যকর তারিখ</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold text-center">অ্যাকশন</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">ক্রমিক</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">সেকশন</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">স্টাইল নম্বর</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">প্রসেস</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">রেট</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">কার্যকর তারিখ</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold text-center">অ্যাকশন</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/6">
@@ -1174,18 +1271,18 @@ export default function PieceRate({ token }) {
                             : 'hover:bg-white/2'
                             }`}
                         >
-                          <td className="py-3.5 px-4 text-slate-400">{index + 1}</td>
-                          <td className="py-3.5 px-4 font-semibold text-slate-200">{item.section_name || '—'}</td>
-                          <td className="py-3.5 px-4">
-                            <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20 font-bold">
+                          <td className="py-1.5 px-3 text-slate-400">{((page - 1) * pageSize + index + 1).toLocaleString()}</td>
+                          <td className="py-1.5 px-3 font-semibold text-slate-200">{item.section_name || '—'}</td>
+                          <td className="py-1.5 px-3">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20">
                               {item.style_no || '—'}
                             </span>
                           </td>
-                          <td className="py-3.5 px-4 text-slate-300">{item.process_name || '—'}</td>
+                          <td className="py-1.5 px-3 text-slate-300">{item.process_name || '—'}</td>
 
                           {/* Rate Column: Inline Editable with Save on Enter */}
                           <td
-                            className="py-3.5 px-4 font-bold"
+                            className="py-1.5 px-3 font-bold"
                             onDoubleClick={() => {
                               if (!isInlineEditing) startInlineEdit(item);
                             }}
@@ -1214,7 +1311,7 @@ export default function PieceRate({ token }) {
                           </td>
 
                           {/* Effective Date Column: Inline Editable */}
-                          <td className="py-3.5 px-4 text-slate-300">
+                          <td className="py-1.5 px-3 text-slate-300">
                             {isInlineEditing ? (
                               <input
                                 type="date"
@@ -1229,20 +1326,20 @@ export default function PieceRate({ token }) {
                           </td>
 
                           {/* Actions Column: Save/Cancel when editing, Edit/Delete when idle */}
-                          <td className="py-3.5 px-4">
+                          <td className="py-1.5 px-3">
                             {isInlineEditing ? (
                               <div className="flex items-center justify-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => handleInlineSave(item)}
                                   disabled={inlineSaving}
-                                  className="inline-flex items-center gap-1 px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-md shadow-emerald-500/20 transition-all cursor-pointer active:scale-95"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-md shadow-emerald-500/20 transition-all cursor-pointer active:scale-95"
                                   title="সংরক্ষণ করুন (Save)"
                                 >
                                   {inlineSaving ? (
-                                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                                    <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                                   ) : (
-                                    <Check size={14} />
+                                    <Check size={13} />
                                   )}
                                   <span>সেভ</span>
                                 </button>
@@ -1250,27 +1347,27 @@ export default function PieceRate({ token }) {
                                   type="button"
                                   onClick={cancelInlineEdit}
                                   disabled={inlineSaving}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-slate-700/80 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs transition-all cursor-pointer"
+                                  className="inline-flex items-center gap-1 px-2 py-1 bg-slate-700/80 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs transition-all cursor-pointer"
                                   title="বাতিল করুন (Cancel)"
                                 >
-                                  <X size={14} />
+                                  <X size={13} />
                                   <span>বাতিল</span>
                                 </button>
                               </div>
                             ) : (
-                              <div className="flex gap-2 justify-center">
+                              <div className="flex gap-1.5 justify-center">
                                 <button
                                   type="button"
                                   onClick={() => startInlineEdit(item)}
-                                  className="inline-flex items-center justify-center w-8 h-8 border border-sky-500/20 rounded-lg text-sky-400 hover:bg-sky-500/10 transition-colors cursor-pointer"
+                                  className="inline-flex items-center justify-center w-7 h-7 border border-sky-500/20 rounded-lg text-sky-400 hover:bg-sky-500/10 transition-colors cursor-pointer"
                                   title="টেবিলে রেট এডিট করুন"
                                 >
-                                  <Edit size={14} />
+                                  <Edit size={13} />
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => handleDelete(item.id)}
-                                  className="inline-flex items-center justify-center w-8 h-8 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
+                                  className="inline-flex items-center justify-center w-7 h-7 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
                                   title="ডিলিট করুন"
                                 >
                                   <Trash2 size={14} />
@@ -1284,6 +1381,67 @@ export default function PieceRate({ token }) {
                   )}
                 </tbody>
               </table>
+
+              {/* Server-Side Pagination Controls */}
+              {hasSearched && totalCount > 0 && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-4 py-3 bg-[#131b2e]/90 border-t border-white/6 text-xs text-slate-300">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-slate-400">প্রতি পেজে:</span>
+                    <select
+                      value={pageSize}
+                      onChange={(e) => handlePageSizeChange(parseInt(e.target.value, 10))}
+                      className="bg-[#0b0f19] border border-white/10 rounded-lg px-2 py-1 text-slate-100 text-xs focus:outline-none focus:border-sky-500 cursor-pointer"
+                    >
+                      <option value={50}>50</option>
+                      <option value={100}>100</option>
+                      <option value={200}>200</option>
+                    </select>
+                    <span className="text-slate-400 ml-1">
+                      পেজ <strong className="text-sky-400">{page.toLocaleString()}</strong> / {totalPages.toLocaleString()}
+                      <span className="text-slate-500 ml-1.5">
+                        ({((page - 1) * pageSize + 1).toLocaleString()}–{Math.min(page * pageSize, totalCount).toLocaleString()} / {totalCount.toLocaleString()})
+                      </span>
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handlePageChange(1)}
+                      disabled={page <= 1}
+                      className="px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    >
+                      প্রথম
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePageChange(page - 1)}
+                      disabled={page <= 1}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    >
+                      <ChevronLeft size={14} />
+                      <span>পূর্ববর্তী</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePageChange(page + 1)}
+                      disabled={page >= totalPages}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    >
+                      <span>পরবর্তী</span>
+                      <ChevronRight size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handlePageChange(totalPages)}
+                      disabled={page >= totalPages}
+                      className="px-2.5 py-1.5 rounded-lg border border-white/10 bg-white/5 hover:bg-white/10 disabled:opacity-40 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                    >
+                      শেষ
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1292,7 +1450,24 @@ export default function PieceRate({ token }) {
       {/* Bulk Production Rate Modal */}
       {isBulkModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-          <div className="bg-[#18223c] border border-white/10 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+          <div className="relative bg-[#18223c] border border-white/10 rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+            {/* Processing Lock Overlay with Spinner */}
+            {bulkProcessing && (
+              <div className="absolute inset-0 z-30 bg-[#0b0f19]/85 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-6 text-center">
+                <div className="w-14 h-14 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shadow-lg shadow-emerald-500/10">
+                  <Loader2 size={30} className="text-emerald-400 animate-spin" />
+                </div>
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-slate-100">
+                    বাল্ক প্রোডাকশন রেট প্রসেস হচ্ছে...
+                  </p>
+                  <p className="text-xs text-slate-400 max-w-xs">
+                    অনুগ্রহ করে অপেক্ষা করুন। প্রসেস সম্পূর্ণ না হওয়া পর্যন্ত এই মোডালটি বন্ধ করা যাবে না।
+                  </p>
+                </div>
+              </div>
+            )}
+
             {/* Modal Header */}
             <div className="flex items-center justify-between p-5 border-b border-white/10 bg-[#131b2e]/90">
               <div className="flex items-center gap-2.5">
@@ -1305,12 +1480,14 @@ export default function PieceRate({ token }) {
               </div>
               <button
                 type="button"
+                disabled={bulkProcessing}
                 onClick={() => {
+                  if (bulkProcessing) return;
                   setIsBulkModalOpen(false);
                   setBulkResult(null);
                 }}
-                className="text-slate-400 hover:text-slate-200 p-1.5 rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
-                title="বন্ধ করুন"
+                className="text-slate-400 hover:text-slate-200 p-1.5 rounded-lg hover:bg-white/5 transition-colors cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                title={bulkProcessing ? 'প্রসেস চলাকালীন বন্ধ করা যাবে না' : 'বন্ধ করুন'}
               >
                 <X size={18} />
               </button>
@@ -1327,9 +1504,10 @@ export default function PieceRate({ token }) {
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
                     <Building2 size={13} className="text-sky-400" />
-                    <span>ডিপার্টমেন্ট (Department)</span>
+                    <span>ডিপার্টমেন্ট (Department) *</span>
                   </label>
                   <select
+                    required
                     value={bulkDepartmentId}
                     onChange={(e) => {
                       setBulkDepartmentId(e.target.value);
@@ -1337,7 +1515,7 @@ export default function PieceRate({ token }) {
                     }}
                     className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-xl py-2 px-3 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors cursor-pointer"
                   >
-                    <option value="">-- ডিপার্টমেন্ট (Departments) --</option>
+                    <option value="">-- ডিপার্টমেন্ট নির্বাচন করুন --</option>
                     {departments.map((d) => (
                       <option key={d.id} value={d.id}>
                         {d.name} {d.code ? `(${d.code})` : ''}
@@ -1350,15 +1528,17 @@ export default function PieceRate({ token }) {
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1.5 flex items-center gap-1.5">
                     <Layers size={13} className="text-sky-400" />
-                    <span>সেকশন (Section)</span>
+                    <span>সেকশন (Section) *</span>
                   </label>
                   <select
+                    required
+                    disabled={!bulkDepartmentId}
                     value={bulkSectionId}
                     onChange={(e) => setBulkSectionId(e.target.value)}
-                    className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-xl py-2 px-3 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors cursor-pointer"
+                    className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-xl py-2 px-3 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                   >
                     <option value="">
-                      {bulkDepartmentId ? '-- সেকশন --' : '-- সেকশন --'}
+                      {!bulkDepartmentId ? '-- প্রথমে ডিপার্টমেন্ট নির্বাচন করুন --' : '-- সেকশন নির্বাচন করুন --'}
                     </option>
                     {bulkFilteredSections.map((s) => (
                       <option key={s.id} value={s.id}>{s.name} ({s.code})</option>
@@ -1421,11 +1601,13 @@ export default function PieceRate({ token }) {
               <div className="flex items-center justify-end gap-3 pt-3 border-t border-white/5">
                 <button
                   type="button"
+                  disabled={bulkProcessing}
                   onClick={() => {
+                    if (bulkProcessing) return;
                     setIsBulkModalOpen(false);
                     setBulkResult(null);
                   }}
-                  className="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
+                  className="px-4 py-2 text-xs font-medium text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 rounded-xl transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   {bulkResult ? 'বন্ধ করুন' : 'বাতিল'}
                 </button>
