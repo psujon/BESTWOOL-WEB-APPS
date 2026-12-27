@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { GitBranch, Edit, Trash2, XCircle, Search, ChevronDown, X, AlertCircle, RotateCcw, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { GitBranch, Edit, Trash2, XCircle, Search, ChevronDown, X, AlertCircle, RotateCcw, Plus, Minus } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 function SearchableSelect({
@@ -445,40 +445,24 @@ export default function Process({ token }) {
 
   return (
     <div className="space-y-4">
-      {/* Top Form Show/Hide Toggle Bar */}
-      <div className="flex items-center justify-between">
-        <button
-          type="button"
-          onClick={() => setShowForm(prev => !prev)}
-          className={`inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer shadow-sm ${
-            showForm
-              ? 'bg-white/5 hover:bg-white/10 text-slate-200 border-white/10'
-              : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/30 shadow-sky-500/10'
-          }`}
-          title={showForm ? 'নতুন প্রসেস ফর্ম হাইড করুন (তালিকা বড় করতে)' : 'নতুন প্রসেস ফর্ম দেখান'}
-        >
-          {showForm ? (
-            <>
-              <PanelLeftClose size={15} className="text-sky-400" />
-              <span>ফর্ম হাইড করুন</span>
-            </>
-          ) : (
-            <>
-              <PanelLeftOpen size={15} className="text-sky-400" />
-              <span>নতুন প্রসেস ফর্ম দেখান</span>
-            </>
-          )}
-        </button>
-      </div>
-
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Form Panel (Collapsible) */}
         {showForm && (
         <div className="relative z-20 lg:col-span-1 bg-[#18223c]/75 backdrop-blur-md border border-white/6 rounded-2xl p-6 shadow-xl w-full">
-          <h3 className="text-lg font-semibold text-slate-100 mb-5 flex items-center gap-2">
-            <GitBranch size={18} className="text-sky-400" />
-            {editingId !== null ? 'প্রসেস সংশোধন করুন' : 'নতুন প্রসেস যুক্ত করুন'}
-          </h3>
+          <div className="flex items-center justify-between gap-2 mb-5">
+            <h3 className="text-lg font-semibold text-slate-100 flex items-center gap-2">
+              <GitBranch size={18} className="text-sky-400" />
+              {editingId !== null ? 'প্রসেস সংশোধন করুন' : 'নতুন প্রসেস যুক্ত করুন'}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setShowForm(false)}
+              className="w-7 h-7 rounded-lg bg-white/5 hover:bg-rose-500/15 text-slate-300 hover:text-rose-400 border border-white/10 hover:border-rose-500/30 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              title="ফর্ম হাইড করুন"
+            >
+              <Minus size={15} />
+            </button>
+          </div>
 
           {formError && (
             <div className="bg-rose-500/10 border border-rose-500/30 rounded-xl p-3 flex items-start gap-2.5 text-rose-300 text-xs mb-4">
@@ -598,7 +582,17 @@ export default function Process({ token }) {
         <div className={`${showForm ? 'lg:col-span-2' : 'lg:col-span-3'} space-y-4 transition-all`}>
           <div className="relative z-30 bg-[#18223c]/75 backdrop-blur-md p-4 border border-white/6 rounded-2xl shadow-xl space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-white/5">
-              <div className="flex items-center gap-3">
+              <div className="flex items-center gap-2.5">
+                {!showForm && (
+                  <button
+                    type="button"
+                    onClick={() => setShowForm(true)}
+                    className="w-7 h-7 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 text-sky-400 border border-sky-500/30 flex items-center justify-center transition-colors cursor-pointer shrink-0"
+                    title="নতুন প্রসেস ফর্ম দেখান"
+                  >
+                    <Plus size={15} />
+                  </button>
+                )}
                 <h3 className="text-base font-bold text-slate-100 whitespace-nowrap">প্রসেস তালিকা</h3>
                 <span className="text-xs text-sky-400 bg-sky-500/10 border border-sky-500/20 px-2.5 py-1 rounded-full font-medium">
                   {!hasSearched

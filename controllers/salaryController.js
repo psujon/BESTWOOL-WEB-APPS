@@ -1,5 +1,6 @@
 const puppeteer = require('puppeteer');
 const { prisma, getLocalDateTime } = require('../db');
+const { buildXlsxBuffer } = require('../utils/xlsxBuilder');
 
 // Helper: Format Date to DD/MM/YYYY
 function formatDateDDMMYYYY(dateInput) {
@@ -977,6 +978,179 @@ exports.generateSectionSummaryPdf = async (req, res) => {
   } catch (err) {
     if (browser) await browser.close();
     console.error('Error generating section salary summary PDF:', err);
+    res.status(500).json({ message: err.message });
+  }
+};
+
+// 8. Export Processed Salary Batch Production Summary as genuine .xlsx Excel file
+exports.generateBatchExcel = async (req, res) => {
+  try {
+    const id = parseInt(req.params.id);
+    const batch = await prisma.salaryBatch.findUnique({
+      where: { id },
+      include: {
+        section: { select: { name: true } },
+        block: { select: { name: true } },
+        items: true
+      }
+    });
+
+    if (!batch) {
+      return res.status(404).json({ message: 'স্যালারী ব্যাচ পাওয়া যায়নি' });
+    }
+
+    const { companyName, companyAddress } = await getCompanyHeaderInfo(batch.unit_id || req.unitId);
+    const sectionName = batch.section?.name || 'All Sections';
+    const blockName = batch.block?.name || 'All Blocks';
+    const periodStr = `${formatDateDDMMYYYY(batch.start_date)} to ${formatDateDDMMYYYY(batch.end_date)}`;
+
+    const items = batch.items
+      .map(i => ({
+        ...i,
+        total_pcs: Number(i.total_pcs) || 0,
+        production_wage: Number(i.production_wage) || 0,
+        attendance_bonus: Number(i.attendance_bonus) || 0,
+        prod_bonus: Number(i.prod_bonus) || 0,
+        deduction: Number(i.deduction) || 0,
+        net_payment: Number(i.net_payment) || 0,
+        details: i.details_json ? JSON.parse(i.details_json) : []
+      }))
+      .sort((a, b) => a.card_no.localeCompare(b.card_no, undefined, { numeric: true, sensitivity: 'base' }));
+
+    // Sheet 1: Worker-wise Production & Salary Summary
+    const summaryRows = [
+      [{ v: companyName, s: 7 }],
+      [{ v: companyAddress, s: 8 }],
+      [{ v: `PRODUCTION & SALARY SUMMARY — Batch #${batch.id} | Section: ${sectionName} | Block: ${blockName} | Period: ${periodStr}`, s: 8 }],
+      [],
+      [
+        { v: 'SL', s: 1 },
+        { v: 'Card No', s: 1 },
+        { v: 'Employee Name', s: 1 },
+        { v: 'Designation', s: 1 },
+        { v: 'Block', s: 1 },
+        { v: 'Total Pcs', s: 1 },
+        { v: 'Production Wage', s: 1 },
+        { v: 'Attendance Bonus', s: 1 },
+        { v: 'Prod. Bonus', s: 1 },
+        { v: 'Deduction', s: 1 },
+        { v: 'Net Payment (BDT)', s: 1 }
+      ]
+    ];
+
+    let sumPcs = 0, sumWage = 0, sumAtt = 0, sumProdB = 0, sumDed = 0, sumNet = 0;
+
+    items.forEach((it, idx) => {
+      sumPcs += it.total_pcs;
+      sumWage += it.production_wage;
+      sumAtt += it.attendance_bonus;
+      sumProdB += it.prod_bonus;
+      sumDed += it.deduction;
+      sumNet += it.net_payment;
+
+      summaryRows.push([
+        { v: idx + 1, s: 3 },
+        { v: it.card_no, s: 2 },
+        { v: it.employee_name || '—', s: 2 },
+        { v: it.designation || '—', s: 2 },
+        { v: it.block_name || 'Nil', s: 2 },
+        { v: it.total_pcs, s: 3 },
+        { v: it.production_wage, s: 4 },
+        { v: it.attendance_bonus, s: 4 },
+        { v: it.prod_bonus, s: 4 },
+        { v: it.deduction, s: 4 },
+        { v: it.net_payment, s: 4 }
+      ]);
+    });
+
+    summaryRows.push([
+      { v: '', s: 5 },
+      { v: '', s: 5 },
+      { v: `TOTAL (${items.length} Workers)`, s: 5 },
+      { v: '', s: 5 },
+      { v: '', s: 5 },
+      { v: sumPcs, s: 6 },
+      { v: sumWage, s: 6 },
+      { v: sumAtt, s: 6 },
+      { v: sumProdB, s: 6 },
+      { v: sumDed, s: 6 },
+      { v: sumNet, s: 6 }
+    ]);
+
+    // Sheet 2: Style & Process Breakdown per Worker
+    const detailRows = [
+      [{ v: `${companyName} — STYLE & PROCESS BREAKDOWN`, s: 7 }],
+      [{ v: `Batch #${batch.id} | Section: ${sectionName} | Period: ${periodStr}`, s: 8 }],
+      [],
+      [
+        { v: 'SL', s: 1 },
+        { v: 'Card No', s: 1 },
+        { v: 'Employee Name', s: 1 },
+        { v: 'Style No', s: 1 },
+        { v: 'Process / Type', s: 1 },
+        { v: 'Qty (Pcs)', s: 1 },
+        { v: 'Rate (TK)', s: 1 },
+        { v: 'Amount (TK)', s: 1 }
+      ]
+    ];
+
+    let dIdx = 0;
+    let dTotalPcs = 0;
+    let dTotalAmt = 0;
+    items.forEach(it => {
+      (it.details || []).forEach(det => {
+        dIdx++;
+        const qty = Number(det.pcs ?? det.qty ?? det.total_pcs ?? 0);
+        const rate = Number(det.rate ?? 0);
+        const amt = Number(det.amount ?? (qty * rate));
+        dTotalPcs += qty;
+        dTotalAmt += amt;
+        detailRows.push([
+          { v: dIdx, s: 3 },
+          { v: it.card_no, s: 2 },
+          { v: it.employee_name || '—', s: 2 },
+          { v: det.style_no || '—', s: 2 },
+          { v: det.process_name || '—', s: 2 },
+          { v: qty, s: 3 },
+          { v: rate, s: 4 },
+          { v: amt, s: 4 }
+        ]);
+      });
+    });
+
+    detailRows.push([
+      { v: '', s: 5 },
+      { v: '', s: 5 },
+      { v: 'GRAND TOTAL', s: 5 },
+      { v: '', s: 5 },
+      { v: '', s: 5 },
+      { v: dTotalPcs, s: 6 },
+      { v: '', s: 5 },
+      { v: dTotalAmt, s: 6 }
+    ]);
+
+    const xlsxBuffer = buildXlsxBuffer([
+      {
+        name: 'Production Summary',
+        colWidths: [6, 14, 26, 20, 14, 13, 16, 16, 14, 13, 18],
+        rows: summaryRows
+      },
+      {
+        name: 'Style-Process Details',
+        colWidths: [6, 14, 24, 28, 30, 12, 12, 15],
+        rows: detailRows
+      }
+    ]);
+
+    const safeSection = sectionName.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const filename = `Production_Summary_${safeSection}_Batch_${batch.id}.xlsx`;
+
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Length', xlsxBuffer.length);
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+    res.end(xlsxBuffer);
+  } catch (err) {
+    console.error('Error generating batch Excel:', err);
     res.status(500).json({ message: err.message });
   }
 };

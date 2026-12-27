@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
-  Wallet, Eye, Play, FileText, Trash2, Search, ChevronDown, ChevronUp, X, Save, Loader2
+  Wallet, Eye, Play, FileText, FileSpreadsheet, Trash2, Search, ChevronDown, ChevronUp, X, Save, Loader2
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useUnit } from '../../context/UnitContext';
@@ -312,6 +312,14 @@ export default function SalaryProcess({ token }) {
       `http://localhost:5000/api/salary/batches/${batchId}/pdf?token=${encodeURIComponent(token)}${unitQuery}`,
       '_blank'
     );
+  };
+
+  // Download Batch Production Summary Excel (.xlsx)
+  const handleBatchExcel = (batchId) => {
+    const unitQuery = unitId && unitId !== 'ALL' ? `&unit_id=${unitId}` : '';
+    const url = `http://localhost:5000/api/salary/batches/${batchId}/excel?token=${encodeURIComponent(token)}${unitQuery}`;
+    window.open(url, '_blank');
+    toast.success('এক্সেল (Production Summary) ডাউনলোড শুরু হয়েছে!');
   };
 
   // Open Section Summary PDF
@@ -664,6 +672,16 @@ export default function SalaryProcess({ token }) {
                       </td>
                       <td className="py-3.5 px-4">
                         <div className="flex items-center justify-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleBatchExcel(batch.id)}
+                            title="এক্সেল প্রোডাকশন সামারী ডাউনলোড করুন"
+                            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/30 text-teal-300 text-xs font-semibold transition-colors cursor-pointer"
+                          >
+                            <FileSpreadsheet size={13} />
+                            <span>Excel</span>
+                          </button>
+
                           <button
                             type="button"
                             onClick={() => handleViewBatch(batch.id)}
