@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { DollarSign, Edit, Trash2, XCircle, Search, AlertCircle, ChevronDown, ChevronLeft, ChevronRight, X, Calendar, RotateCcw, Zap, CheckCircle, Loader2, Sparkles, Building2, Layers, Check } from 'lucide-react';
+import { DollarSign, Edit, Trash2, XCircle, Search, AlertCircle, ChevronDown, ChevronLeft, ChevronRight, X, Calendar, RotateCcw, Zap, CheckCircle, Loader2, Sparkles, Building2, Layers, Check, Save } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useUnit } from '../../context/UnitContext';
 
@@ -193,6 +193,21 @@ export default function PieceRate({ token }) {
   const [inlineDate, setInlineDate] = useState('');
   const [inlineSaving, setInlineSaving] = useState(false);
 
+  // Table Bulk Edit Mode (All rows Rate column editable + Auto-Save + Manual Save All)
+  const [bulkEditMode, setBulkEditMode] = useState(false);
+  const [bulkRates, setBulkRates] = useState({});
+  const [bulkRowStatus, setBulkRowStatus] = useState({});
+  const [bulkSavingAll, setBulkSavingAll] = useState(false);
+  const autoSaveTimersRef = useRef({});
+  const bulkInputRefs = useRef({});
+
+  // Clear pending auto-save timers on unmount
+  useEffect(() => {
+    return () => {
+      Object.values(autoSaveTimersRef.current).forEach(t => clearTimeout(t));
+    };
+  }, []);
+
   // Current running month helper
   const currentRunningMonth = getCurrentMonthString();
 
@@ -296,12 +311,12 @@ export default function PieceRate({ token }) {
     }
   };
 
-  // Sections filtered by selected department in filter bar (serialized A-Z / numeric)
+  // Sections filtered strictly by selected department in filter bar (serialized A-Z / numeric)
   const tableFilteredSections = useMemo(() => {
-    const list = !filterDepartment
-      ? [...sections]
-      : sections.filter(s => String(s.department_id) === String(filterDepartment));
-    return list.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
+    if (!filterDepartment) return [];
+    return sections
+      .filter(s => String(s.department_id) === String(filterDepartment))
+      .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
   }, [sections, filterDepartment]);
 
   // Active processes filtered for the filter bar (loaded on-demand by selected section)
@@ -357,17 +372,30 @@ export default function PieceRate({ token }) {
     fetch(url, { headers })
       .then(res => res.json())
       .then(resData => {
+        Object.values(autoSaveTimersRef.current).forEach(t => clearTimeout(t));
+        autoSaveTimersRef.current = {};
+        setBulkRowStatus({});
         if (resData && Array.isArray(resData.data) && resData.pagination) {
           setRates(resData.data);
           setPage(resData.pagination.page);
           setTotalCount(resData.pagination.totalCount || 0);
           setTotalPages(resData.pagination.totalPages || 1);
+          if (bulkEditMode) {
+            const initMap = {};
+            resData.data.forEach(r => { initMap[r.id] = r.rate !== undefined && r.rate !== null ? String(r.rate) : ''; });
+            setBulkRates(initMap);
+          }
         } else {
           const arr = Array.isArray(resData) ? resData : [];
           setRates(arr);
           setPage(1);
           setTotalCount(arr.length);
           setTotalPages(1);
+          if (bulkEditMode) {
+            const initMap = {};
+            arr.forEach(r => { initMap[r.id] = r.rate !== undefined && r.rate !== null ? String(r.rate) : ''; });
+            setBulkRates(initMap);
+          }
         }
         setLoading(false);
       })
@@ -529,6 +557,129 @@ export default function PieceRate({ token }) {
     setInlineEditingId(null);
     setInlineRate('');
     setInlineDate('');
+  };
+
+  // --- Bulk Edit Mode Handlers (All Rate cells editable + Auto-Save + Manual Save All) ---
+  const toggleBulkEditMode = () => {
+    if (!bulkEditMode) {
+      setInlineEditingId(null);
+      const initMap = {};
+      rates.forEach(r => {
+        initMap[r.id] = r.rate !== undefined && r.rate !== null ? String(r.rate) : '';
+      });
+      setBulkRates(initMap);
+      setBulkRowStatus({});
+      setBulkEditMode(true);
+      toast.success('ইডিট মোড চালু হয়েছে — রেট পরিবর্তন করলেই অটো সেভ হবে!', { id: 'bulk-edit-toggle' });
+    } else {
+      Object.values(autoSaveTimersRef.current).forEach(t => clearTimeout(t));
+      autoSaveTimersRef.current = {};
+      setBulkEditMode(false);
+      setBulkRowStatus({});
+    }
+  };
+
+  const autoSaveSingleRow = async (id, rawVal) => {
+    if (rawVal === '' || rawVal === undefined || rawVal === null) return;
+    const parsed = parseFloat(rawVal);
+    if (isNaN(parsed) || parsed < 0) {
+      setBulkRowStatus(prev => ({ ...prev, [id]: 'error' }));
+      return;
+    }
+
+    setBulkRowStatus(prev => ({ ...prev, [id]: 'saving' }));
+    try {
+      const res = await fetch('http://localhost:5000/api/piece-rates/bulk-update', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ items: [{ id, rate: parsed }] })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'অটো সেভ ব্যর্থ হয়েছে!');
+
+      setRates(prev => prev.map(r => (r.id === id ? { ...r, rate: parsed } : r)));
+      setBulkRowStatus(prev => ({ ...prev, [id]: 'saved' }));
+    } catch (err) {
+      setBulkRowStatus(prev => ({ ...prev, [id]: 'error' }));
+      toast.error(err.message, { id: `auto-save-err-${id}` });
+    }
+  };
+
+  const handleBulkRateChange = (id, rawVal) => {
+    setBulkRates(prev => ({ ...prev, [id]: rawVal }));
+    setBulkRowStatus(prev => ({ ...prev, [id]: 'dirty' }));
+
+    if (autoSaveTimersRef.current[id]) {
+      clearTimeout(autoSaveTimersRef.current[id]);
+    }
+    autoSaveTimersRef.current[id] = setTimeout(() => {
+      delete autoSaveTimersRef.current[id];
+      autoSaveSingleRow(id, rawVal);
+    }, 700);
+  };
+
+  const handleBulkRateBlur = (id) => {
+    if (bulkRowStatus[id] === 'dirty') {
+      if (autoSaveTimersRef.current[id]) {
+        clearTimeout(autoSaveTimersRef.current[id]);
+        delete autoSaveTimersRef.current[id];
+      }
+      autoSaveSingleRow(id, bulkRates[id]);
+    }
+  };
+
+  const handleBulkSaveAll = async () => {
+    // Cancel all pending auto-save debounce timers
+    Object.values(autoSaveTimersRef.current).forEach(t => clearTimeout(t));
+    autoSaveTimersRef.current = {};
+
+    const changedItems = [];
+    const allValidItems = [];
+
+    for (const r of rates) {
+      const rawVal = bulkRates[r.id] !== undefined ? bulkRates[r.id] : String(r.rate ?? '');
+      const parsed = parseFloat(rawVal);
+      if (rawVal !== '' && !isNaN(parsed) && parsed >= 0) {
+        allValidItems.push({ id: r.id, rate: parsed });
+        if (Number(r.rate) !== parsed || bulkRowStatus[r.id] === 'dirty' || bulkRowStatus[r.id] === 'error') {
+          changedItems.push({ id: r.id, rate: parsed });
+        }
+      }
+    }
+
+    const itemsToSave = changedItems.length > 0 ? changedItems : allValidItems;
+    if (itemsToSave.length === 0) {
+      toast.error('সেভ করার জন্য কোনো বৈধ রেট পাওয়া যায়নি!');
+      return;
+    }
+
+    setBulkSavingAll(true);
+    try {
+      const res = await fetch('http://localhost:5000/api/piece-rates/bulk-update', {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${token}`
+        },
+        body: JSON.stringify({ items: itemsToSave })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'সব রেট সেভ করতে সমস্যা হয়েছে!');
+
+      const updatedMap = new Map(itemsToSave.map(i => [i.id, i.rate]));
+      setRates(prev => prev.map(r => (updatedMap.has(r.id) ? { ...r, rate: updatedMap.get(r.id) } : r)));
+      const savedStatus = {};
+      itemsToSave.forEach(i => { savedStatus[i.id] = 'saved'; });
+      setBulkRowStatus(prev => ({ ...prev, ...savedStatus }));
+      toast.success(data.message || `${itemsToSave.length} টি পিস রেট সফলভাবে সংরক্ষণ করা হয়েছে!`);
+    } catch (err) {
+      toast.error(err.message);
+    } finally {
+      setBulkSavingAll(false);
+    }
   };
 
   const handleInlineSave = async (item) => {
@@ -921,7 +1072,7 @@ export default function PieceRate({ token }) {
 
         {/* Piece Rate Table List */}
         <div className="lg:col-span-2 space-y-4">
-          <div className="bg-[#18223c]/75 backdrop-blur-md p-4 border border-white/6 rounded-2xl shadow-xl space-y-3.5">
+          <div className="relative z-30 bg-[#18223c]/75 backdrop-blur-md p-4 border border-white/6 rounded-2xl shadow-xl space-y-3.5">
             {/* Table Header: Title + Count Badge + Quick Switchers */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-white/5">
               <div className="flex items-center gap-2.5 flex-wrap">
@@ -1072,15 +1223,16 @@ export default function PieceRate({ token }) {
               <div className="relative flex items-center bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs shrink-0 hover:border-sky-500/40 transition-colors">
                 <select
                   value={filterSection}
+                  disabled={!filterDepartment}
                   onChange={(e) => {
                     setFilterSection(e.target.value);
                     setFilterProcess('');
                   }}
-                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none max-w-[125px] truncate"
+                  className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none max-w-[140px] truncate disabled:opacity-50 disabled:cursor-not-allowed"
                   title="সেকশন ফিল্টার করুন"
                 >
                   <option value="" className="bg-[#131b2e] text-slate-300">
-                    সেকশন
+                    {!filterDepartment ? 'প্রথমে ডিপার্টমেন্ট' : 'সেকশন'}
                   </option>
                   {tableFilteredSections.map((s) => (
                     <option key={s.id} value={s.id} className="bg-[#131b2e] text-slate-100">
@@ -1195,11 +1347,52 @@ export default function PieceRate({ token }) {
                       </span>
                     )}
                   </div>
-                  {totalCount > 0 && (
-                    <span className="text-slate-400">
-                      পেজ <strong className="text-sky-400">{page.toLocaleString()}</strong> / {totalPages.toLocaleString()}
-                    </span>
-                  )}
+
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {rates.length > 0 && (
+                      <>
+                        {bulkEditMode && (
+                          <span className="text-[11px] text-emerald-400/90 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full font-medium">
+                            ✓ অটো-সেভ চালু
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={toggleBulkEditMode}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition-all cursor-pointer ${
+                            bulkEditMode
+                              ? 'bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border-amber-500/30'
+                              : 'bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border-sky-500/30'
+                          }`}
+                          title={bulkEditMode ? 'ইডিট মোড বন্ধ করুন' : 'সব রো-এর রেট একসাথে ইডিট করুন'}
+                        >
+                          <Edit size={12} />
+                          <span>{bulkEditMode ? 'ইডিট মোড বন্ধ করুন' : 'ইডিট মোড'}</span>
+                        </button>
+                        {bulkEditMode && (
+                          <button
+                            type="button"
+                            onClick={handleBulkSaveAll}
+                            disabled={bulkSavingAll}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:opacity-50 text-white shadow-md shadow-emerald-500/20 transition-all cursor-pointer active:scale-95"
+                            title="টেবিলের সব রেট একসাথে সেভ করুন"
+                          >
+                            {bulkSavingAll ? (
+                              <Loader2 size={12} className="animate-spin" />
+                            ) : (
+                              <Save size={12} />
+                            )}
+                            <span>{bulkSavingAll ? 'সেভ হচ্ছে...' : 'সব সেভ করুন'}</span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                    {totalCount > 0 && (
+                      <span className="text-slate-400 ml-1">
+                        পেজ <strong className="text-sky-400">{page.toLocaleString()}</strong> / {totalPages.toLocaleString()}
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
               <table className="w-full border-collapse text-left text-xs">
@@ -1207,6 +1400,7 @@ export default function PieceRate({ token }) {
                   <tr className="bg-[#131b2e] border-b border-white/6">
                     <th className="py-2 px-3 text-slate-300 font-semibold">ক্রমিক</th>
                     <th className="py-2 px-3 text-slate-300 font-semibold">সেকশন</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">বায়ার</th>
                     <th className="py-2 px-3 text-slate-300 font-semibold">স্টাইল নম্বর</th>
                     <th className="py-2 px-3 text-slate-300 font-semibold">প্রসেস</th>
                     <th className="py-2 px-3 text-slate-300 font-semibold">রেট</th>
@@ -1217,7 +1411,7 @@ export default function PieceRate({ token }) {
                 <tbody className="divide-y divide-white/6">
                   {!hasSearched ? (
                     <tr>
-                      <td colSpan="7" className="text-center py-14 text-slate-400">
+                      <td colSpan="8" className="text-center py-14 text-slate-400">
                         <div className="flex flex-col items-center justify-center gap-3">
                           <div className="w-12 h-12 rounded-2xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-center text-sky-400 shadow-lg shadow-sky-500/5">
                             <Search size={22} />
@@ -1243,7 +1437,7 @@ export default function PieceRate({ token }) {
                     </tr>
                   ) : rates.length === 0 ? (
                     <tr>
-                      <td colSpan="7" className="text-center py-10 text-slate-400 space-y-2">
+                      <td colSpan="8" className="text-center py-10 text-slate-400 space-y-2">
                         <div>
                           {filterStartDate
                             ? `নির্বাচিত তারিখে কোনো পিস রেট রেকর্ড পাওয়া যায়নি`
@@ -1273,6 +1467,7 @@ export default function PieceRate({ token }) {
                         >
                           <td className="py-1.5 px-3 text-slate-400">{((page - 1) * pageSize + index + 1).toLocaleString()}</td>
                           <td className="py-1.5 px-3 font-semibold text-slate-200">{item.section_name || '—'}</td>
+                          <td className="py-1.5 px-3 text-slate-300">{item.buyer_name || '—'}</td>
                           <td className="py-1.5 px-3">
                             <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20">
                               {item.style_no || '—'}
@@ -1280,15 +1475,67 @@ export default function PieceRate({ token }) {
                           </td>
                           <td className="py-1.5 px-3 text-slate-300">{item.process_name || '—'}</td>
 
-                          {/* Rate Column: Inline Editable with Save on Enter */}
+                          {/* Rate Column: Bulk Edit Mode OR Single Inline Editable */}
                           <td
                             className="py-1.5 px-3 font-bold"
                             onDoubleClick={() => {
-                              if (!isInlineEditing) startInlineEdit(item);
+                              if (!bulkEditMode && !isInlineEditing) startInlineEdit(item);
                             }}
-                            title={!isInlineEditing ? 'ডাবল ক্লিক করে রেট এডিট করুন' : ''}
+                            title={!bulkEditMode && !isInlineEditing ? 'ডাবল ক্লিক করে রেট এডিট করুন' : ''}
                           >
-                            {isInlineEditing ? (
+                            {bulkEditMode ? (
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  ref={(el) => { bulkInputRefs.current[index] = el; }}
+                                  type="number"
+                                  step="0.01"
+                                  min="0"
+                                  value={bulkRates[item.id] !== undefined ? bulkRates[item.id] : String(item.rate ?? '')}
+                                  onChange={(e) => handleBulkRateChange(item.id, e.target.value)}
+                                  onFocus={(e) => e.target.select()}
+                                  onBlur={() => handleBulkRateBlur(item.id)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                                      e.preventDefault();
+                                      handleBulkRateBlur(item.id);
+                                      const nextInput = bulkInputRefs.current[index + 1];
+                                      if (nextInput) {
+                                        nextInput.focus();
+                                        nextInput.select();
+                                      }
+                                    } else if (e.key === 'ArrowUp') {
+                                      e.preventDefault();
+                                      handleBulkRateBlur(item.id);
+                                      const prevInput = bulkInputRefs.current[index - 1];
+                                      if (prevInput) {
+                                        prevInput.focus();
+                                        prevInput.select();
+                                      }
+                                    }
+                                  }}
+                                  className={`w-24 bg-[#0b0f19] border rounded-lg px-2 py-1 text-emerald-400 font-bold text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 transition-colors ${
+                                    bulkRowStatus[item.id] === 'error'
+                                      ? 'border-rose-500 text-rose-400'
+                                      : bulkRowStatus[item.id] === 'saved'
+                                        ? 'border-emerald-500/60'
+                                        : bulkRowStatus[item.id] === 'dirty'
+                                          ? 'border-amber-400/70'
+                                          : 'border-sky-500/40'
+                                  }`}
+                                  placeholder="0.00"
+                                />
+                                <span className="text-[11px] text-slate-400 font-medium">BDT</span>
+                                {bulkRowStatus[item.id] === 'saving' && (
+                                  <Loader2 size={13} className="text-sky-400 animate-spin shrink-0" title="সেভ হচ্ছে..." />
+                                )}
+                                {bulkRowStatus[item.id] === 'saved' && (
+                                  <Check size={13} className="text-emerald-400 shrink-0" title="অটো সেভ হয়েছে" />
+                                )}
+                                {bulkRowStatus[item.id] === 'error' && (
+                                  <AlertCircle size={13} className="text-rose-400 shrink-0" title="সেভ ব্যর্থ" />
+                                )}
+                              </div>
+                            ) : isInlineEditing ? (
                               <div className="flex items-center gap-1.5">
                                 <input
                                   type="number"

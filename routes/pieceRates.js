@@ -7,6 +7,7 @@ router.use(authenticateToken);
 
 router.get('/', pieceRateController.getAll);
 router.post('/bulk-process', pieceRateController.bulkProcessProductionRates);
+router.put('/bulk-update', pieceRateController.bulkUpdateRates);
 router.post('/', pieceRateController.create);
 router.put('/:id', pieceRateController.update);
 router.delete('/:id', pieceRateController.delete);

@@ -648,18 +648,18 @@ export default function EmployeeInfo({ token, user }) {
             </div>
           ) : (
             <div className="border border-white/6 rounded-2xl overflow-hidden bg-[#18223c]/75 backdrop-blur-md overflow-x-auto shadow-xl">
-              <table className="w-full border-collapse text-left text-sm">
+              <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="bg-[#131b2e] border-b border-white/6">
-                    <th className="py-3 px-4 text-slate-300 font-semibold">ক্রমিক</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">কার্ড নং</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">নাম</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">পদবী</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">সেকশন</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">ব্লক / লাইন</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">জয়েন ডেট</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">স্ট্যাটাস</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold text-center">অ্যাকশন</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">ক্রমিক</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">কার্ড নং</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">নাম</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">পদবী</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">সেকশন</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">ব্লক / লাইন</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">জয়েন ডেট</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">স্ট্যাটাস</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold text-center">অ্যাকশন</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/6">
@@ -699,21 +699,21 @@ export default function EmployeeInfo({ token, user }) {
                   ) : (
                     employees.map((emp, index) => (
                       <tr key={emp.id} className="hover:bg-white/2 transition-colors">
-                        <td className="py-3.5 px-4 text-slate-400">{index + 1}</td>
-                        <td className="py-3.5 px-4 font-semibold text-slate-100">
-                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                        <td className="py-1.5 px-3 text-slate-400">{index + 1}</td>
+                        <td className="py-1.5 px-3 font-semibold text-slate-100">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold bg-sky-500/10 text-sky-400 border border-sky-500/20">
                             {emp.card_no}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4 font-semibold text-slate-200">{emp.name}</td>
-                        <td className="py-3.5 px-4 text-slate-300">{emp.designation}</td>
-                        <td className="py-3.5 px-4 text-sky-400 font-medium">{emp.section_name || '—'}</td>
-                        <td className="py-3.5 px-4 text-slate-300">{emp.block_name || '—'}</td>
-                        <td className="py-3.5 px-4 text-slate-400">
+                        <td className="py-1.5 px-3 font-semibold text-slate-200">{emp.name}</td>
+                        <td className="py-1.5 px-3 text-slate-300">{emp.designation}</td>
+                        <td className="py-1.5 px-3 text-sky-400 font-medium">{emp.section_name || '—'}</td>
+                        <td className="py-1.5 px-3 text-slate-300">{emp.block_name || '—'}</td>
+                        <td className="py-1.5 px-3 text-slate-400">
                           {emp.join_date ? new Date(emp.join_date).toLocaleDateString() : '—'}
                         </td>
-                        <td className="py-3.5 px-4">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded text-xs font-medium border ${
+                        <td className="py-1.5 px-3">
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium border ${
                             emp.status === 'Active'
                               ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                               : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
@@ -721,21 +721,21 @@ export default function EmployeeInfo({ token, user }) {
                             {emp.status || 'Active'}
                           </span>
                         </td>
-                        <td className="py-3.5 px-4">
-                          <div className="flex gap-2 justify-center">
+                        <td className="py-1.5 px-3">
+                          <div className="flex gap-1.5 justify-center">
                             <button
                               onClick={() => handleEdit(emp)}
-                              className="inline-flex items-center justify-center w-8 h-8 border border-white/6 rounded-lg text-slate-300 hover:bg-white/5 transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center w-7 h-7 border border-white/6 rounded-lg text-slate-300 hover:bg-white/5 transition-colors cursor-pointer"
                               title="সম্পাদনা করুন"
                             >
-                              <Edit size={14} />
+                              <Edit size={13} />
                             </button>
                             <button
                               onClick={() => handleDelete(emp.id)}
-                              className="inline-flex items-center justify-center w-8 h-8 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center w-7 h-7 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
                               title="ডিলিট করুন"
                             >
-                              <Trash2 size={14} />
+                              <Trash2 size={13} />
                             </button>
                           </div>
                         </td>

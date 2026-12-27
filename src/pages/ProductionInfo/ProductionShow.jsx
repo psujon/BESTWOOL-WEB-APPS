@@ -688,18 +688,18 @@ export default function ProductionShow({ token }) {
         <div className="text-slate-400">ডাটা লোড হচ্ছে...</div>
       ) : (
         <div className="border border-white/6 rounded-2xl overflow-hidden bg-[#18223c]/75 backdrop-blur-md overflow-x-auto shadow-xl">
-          <table className="w-full border-collapse text-left text-sm">
+          <table className="w-full border-collapse text-left text-xs">
             <thead>
               <tr className="bg-[#131b2e] border-b border-white/6">
-                <th className="py-3.5 px-4 text-slate-300 font-semibold">ক্রমিক</th>
-                <th className="py-3.5 px-4 text-slate-300 font-semibold">কার্ড নম্বর</th>
-                <th className="py-3.5 px-4 text-slate-300 font-semibold">সেকশন</th>
-                <th className="py-3.5 px-4 text-slate-300 font-semibold">ব্লক/লাইন</th>
-                <th className="py-3.5 px-4 text-slate-300 font-semibold">স্টাইল নম্বর</th>
-                <th className="py-3.5 px-4 text-slate-300 font-semibold">প্রসেস</th>
-                <th className="py-3.5 px-4 text-slate-300 font-semibold">কোয়ান্টিটি</th>
-                <th className="py-3.5 px-4 text-slate-300 font-semibold">প্রোডাকশন ডেট</th>
-                <th className="py-3.5 px-4 text-slate-300 font-semibold text-center">অ্যাকশন</th>
+                <th className="py-2 px-3 text-slate-300 font-semibold">ক্রমিক</th>
+                <th className="py-2 px-3 text-slate-300 font-semibold">কার্ড নম্বর</th>
+                <th className="py-2 px-3 text-slate-300 font-semibold">সেকশন</th>
+                <th className="py-2 px-3 text-slate-300 font-semibold">ব্লক/লাইন</th>
+                <th className="py-2 px-3 text-slate-300 font-semibold">স্টাইল নম্বর</th>
+                <th className="py-2 px-3 text-slate-300 font-semibold">প্রসেস</th>
+                <th className="py-2 px-3 text-slate-300 font-semibold">কোয়ান্টিটি</th>
+                <th className="py-2 px-3 text-slate-300 font-semibold">প্রোডাকশন ডেট</th>
+                <th className="py-2 px-3 text-slate-300 font-semibold text-center">অ্যাকশন</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-white/6">
@@ -714,22 +714,22 @@ export default function ProductionShow({ token }) {
               ) : (
                 productionList.map((item, index) => (
                   <tr key={item.id || index} className="hover:bg-white/2 transition-colors">
-                    <td className="py-3.5 px-4 text-slate-400">{((page - 1) * pageSize + index + 1).toLocaleString()}</td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-200">
+                    <td className="py-1.5 px-3 text-slate-400">{((page - 1) * pageSize + index + 1).toLocaleString()}</td>
+                    <td className="py-1.5 px-3 font-semibold text-slate-200 leading-tight">
                       {item.display_card_no || item.card_no || '—'}
-                      {item.emp_name ? <span className="block text-[11px] font-normal text-slate-400">{item.emp_name}</span> : null}
+                      {item.emp_name ? <span className="block text-[10px] font-normal text-slate-400">{item.emp_name}</span> : null}
                     </td>
-                    <td className="py-3.5 px-4 font-semibold text-slate-200">{item.section_name || '—'}</td>
-                    <td className="py-3.5 px-4 text-slate-300">{item.block_name || '—'}</td>
-                    <td className="py-3.5 px-4">
-                      <span className="inline-flex items-center px-2.5 py-0.5 rounded text-xs font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20">
+                    <td className="py-1.5 px-3 font-semibold text-slate-200">{item.section_name || '—'}</td>
+                    <td className="py-1.5 px-3 text-slate-300">{item.block_name || '—'}</td>
+                    <td className="py-1.5 px-3">
+                      <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-sky-500/10 text-sky-400 border border-sky-500/20">
                         {item.style_no || item.style || '—'}
                       </span>
                     </td>
-                    <td className="py-3.5 px-4 text-slate-300">{item.process_name || '—'}</td>
+                    <td className="py-1.5 px-3 text-slate-300">{item.process_name || '—'}</td>
 
                     {/* Editable Quantity Column */}
-                    <td className="py-3.5 px-4">
+                    <td className="py-1.5 px-3">
                       {editingId === item.id ? (
                         <div className="flex items-center gap-1.5">
                           <input
@@ -763,28 +763,28 @@ export default function ProductionShow({ token }) {
                     </td>
 
                     {/* Formatted Production Date in Local Format */}
-                    <td className="py-3.5 px-4 text-slate-300 font-medium">
+                    <td className="py-1.5 px-3 text-slate-300 font-medium">
                       {formatDateLocal(item.production_date || item.date)}
                     </td>
 
                     {/* Action Column */}
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center justify-center gap-2">
+                    <td className="py-1.5 px-3">
+                      <div className="flex items-center justify-center gap-1.5">
                         {editingId !== item.id && (
                           <button
                             onClick={() => handleStartEdit(item)}
-                            className="inline-flex items-center justify-center w-8 h-8 border border-white/6 rounded-lg text-slate-300 hover:bg-white/5 transition-colors cursor-pointer"
+                            className="inline-flex items-center justify-center w-7 h-7 border border-white/6 rounded-lg text-slate-300 hover:bg-white/5 transition-colors cursor-pointer"
                             title="কোয়ান্টিটি সম্পাদনা করুন"
                           >
-                            <Edit size={14} />
+                            <Edit size={13} />
                           </button>
                         )}
                         <button
                           onClick={() => handleDelete(item.id)}
-                          className="inline-flex items-center justify-center w-8 h-8 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
+                          className="inline-flex items-center justify-center w-7 h-7 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
                           title="রেকর্ড ডিলিট করুন"
                         >
-                          <Trash2 size={14} />
+                          <Trash2 size={13} />
                         </button>
                       </div>
                     </td>

@@ -16,6 +16,38 @@ async function getCompanyHeaderInfo(unitId) {
   return { companyName, companyAddress, companyProfile };
 }
 
+// Helper to format month range for reports (e.g. "November-December 2026", "December 2026", "December 2025-January 2026")
+function formatReportMonthRange(startDate, endDate) {
+  const parseLocal = (str) => {
+    if (!str) return null;
+    const parts = String(str).slice(0, 10).split('-');
+    if (parts.length === 3) {
+      return new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    }
+    const d = new Date(str);
+    return isNaN(d.getTime()) ? null : d;
+  };
+
+  const s = parseLocal(startDate);
+  const e = parseLocal(endDate);
+
+  if (s && e) {
+    const sMonth = s.toLocaleString('en-US', { month: 'long' });
+    const eMonth = e.toLocaleString('en-US', { month: 'long' });
+    const sYear = s.getFullYear();
+    const eYear = e.getFullYear();
+    if (sYear === eYear && s.getMonth() === e.getMonth()) {
+      return `${sMonth} ${sYear}`;
+    }
+    if (sYear === eYear) {
+      return `${sMonth}-${eMonth} ${sYear}`;
+    }
+    return `${sMonth} ${sYear}-${eMonth} ${eYear}`;
+  }
+  const single = s || e || new Date();
+  return single.toLocaleString('en-US', { month: 'long', year: 'numeric' });
+}
+
 // 1. Employee List Report Data (JSON)
 exports.getEmployeeReport = async (req, res) => {
   try {
@@ -32,12 +64,17 @@ exports.getEmployeeReport = async (req, res) => {
     }
 
     if (search && search.trim() !== '' && search !== 'All') {
-      const q = search.trim();
-      where.OR = [
-        { name: { contains: q } },
-        { card_no: { contains: q } },
-        { designation: { contains: q } }
-      ];
+      const cardList = search.split(',').map(s => s.trim()).filter(Boolean);
+      if (cardList.length > 1) {
+        where.card_no = { in: cardList };
+      } else {
+        const q = cardList[0];
+        where.OR = [
+          { name: { contains: q } },
+          { card_no: { contains: q } },
+          { designation: { contains: q } }
+        ];
+      }
     }
 
     if (req.unitId) {
@@ -91,7 +128,7 @@ exports.getEmployeeReport = async (req, res) => {
 exports.generateEmployeePdf = async (req, res) => {
   let browser = null;
   try {
-    const { section_id, status, search } = req.query;
+    const { section_id, block_id, status, search } = req.query;
 
     const { companyName, companyAddress } = await getCompanyHeaderInfo(req.unitId);
 
@@ -101,17 +138,26 @@ exports.generateEmployeePdf = async (req, res) => {
       where.section_id = parseInt(section_id);
     }
 
+    if (block_id && block_id !== 'All') {
+      where.block_id = parseInt(block_id);
+    }
+
     if (status && status !== 'All') {
       where.status = status;
     }
 
     if (search && search.trim() !== '' && search !== 'All') {
-      const q = search.trim();
-      where.OR = [
-        { name: { contains: q } },
-        { card_no: { contains: q } },
-        { designation: { contains: q } }
-      ];
+      const cardList = search.split(',').map(s => s.trim()).filter(Boolean);
+      if (cardList.length > 1) {
+        where.card_no = { in: cardList };
+      } else {
+        const q = cardList[0];
+        where.OR = [
+          { name: { contains: q } },
+          { card_no: { contains: q } },
+          { designation: { contains: q } }
+        ];
+      }
     }
 
     if (req.unitId) {
@@ -273,7 +319,7 @@ exports.generateEmployeePdf = async (req, res) => {
 exports.generateMonthlyProductionPdf = async (req, res) => {
   let browser = null;
   try {
-    const { section_id, style_id, startDate, endDate, search } = req.query;
+    const { section_id, block_id, style_id, startDate, endDate, search } = req.query;
 
     const { companyName, companyAddress } = await getCompanyHeaderInfo(req.unitId);
 
@@ -281,7 +327,15 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
     if (section_id && section_id !== 'All') where.section_id = parseInt(section_id);
     if (style_id && style_id !== 'All') where.style_id = parseInt(style_id);
     if (search && search !== 'All' && search.trim() !== '') {
-      where.employee = { card_no: search.trim() };
+      const cardList = search.split(',').map(s => s.trim()).filter(Boolean);
+      if (cardList.length === 1) {
+        where.employee = { ...(where.employee || {}), card_no: cardList[0] };
+      } else if (cardList.length > 1) {
+        where.employee = { ...(where.employee || {}), card_no: { in: cardList } };
+      }
+    }
+    if (block_id && block_id !== 'All') {
+      where.employee = { ...(where.employee || {}), block_id: parseInt(block_id) };
     }
     if (startDate || endDate) {
       where.production_date = {};
@@ -309,55 +363,168 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
         section: { select: { name: true } },
         style: { select: { style_no: true, buyer: { select: { name: true } } } },
         process: { select: { process_name: true } },
-        employee: { select: { id: true, card_no: true, name: true } }
+        employee: {
+          select: {
+            id: true,
+            card_no: true,
+            name: true,
+            block: { select: { name: true } }
+          }
+        }
       },
-      orderBy: { id: 'desc' }
+      orderBy: [{ production_date: 'asc' }, { id: 'asc' }]
     });
 
-    const firstRecord = list[0] || {};
-    let empCardNo = firstRecord.employee?.card_no || '—';
-    let empName = firstRecord.employee?.name || '—';
-
     // Fetch target section name dynamically
-    let sectionName = 'Auto Winding';
+    let defaultSectionName = 'All Sections';
     if (section_id && section_id !== 'All') {
-      const targetSec = await prisma.section.findUnique({ where: { id: parseInt(section_id) } });
-      if (targetSec) sectionName = targetSec.name;
-    } else if (firstRecord.section?.name) {
-      sectionName = firstRecord.section.name;
+      const targetSec = await prisma.section.findUnique({ where: { id: parseInt(section_id) }, select: { name: true } });
+      if (targetSec) defaultSectionName = targetSec.name;
+    } else if (list[0]?.section?.name) {
+      defaultSectionName = list[0].section.name;
     }
 
-    const monthStr = startDate ? new Date(startDate).toLocaleString('default', { month: 'long', year: 'numeric' }) : 'July 2026';
+    const monthStr = formatReportMonthRange(startDate, endDate);
+    const printDateStr = new Date().toLocaleDateString('en-GB');
 
-    // Group production entries by (Style, Process) to show each unique combination ONCE with total quantity
-    const groupedMap = new Map();
-
-    list.forEach(item => {
+    // Group production entries PER CARD NO (each worker gets their own separate sheet)
+    const workerMap = new Map();
+    for (const item of list) {
+      const empId = item.employee?.id || item.card_no_id;
+      const empCardNo = item.employee?.card_no || String(empId);
+      if (!workerMap.has(empId)) {
+        workerMap.set(empId, {
+          empCardNo,
+          empName: item.employee?.name || '—',
+          sectionName: item.section?.name || defaultSectionName,
+          blockName: item.employee?.block?.name || 'Nil',
+          groupedMap: new Map()
+        });
+      }
+      const worker = workerMap.get(empId);
+      const dateIso = item.production_date ? new Date(item.production_date).toISOString().slice(0, 10) : '';
       const key = `${item.style_id}-${item.process_id}`;
-      if (!groupedMap.has(key)) {
-        groupedMap.set(key, {
-          dateDay: item.production_date ? new Date(item.production_date).getDate() : '1',
-          styleNo: item.style?.style_no || 'MEPI',
-          processName: item.process?.process_name || '100% OR COTTON 2/40',
+      if (!worker.groupedMap.has(key)) {
+        worker.groupedMap.set(key, {
+          dateIsoSet: new Set(),
+          styleNo: item.style?.style_no || '—',
+          processName: item.process?.process_name || '—',
           totalQuantity: 0
         });
       }
-      const existing = groupedMap.get(key);
-      existing.totalQuantity += Number(item.quantity) || 0;
-    });
+      const grp = worker.groupedMap.get(key);
+      if (dateIso) grp.dateIsoSet.add(dateIso);
+      grp.totalQuantity += Number(item.quantity) || 0;
+    }
 
-    const groupedList = Array.from(groupedMap.values());
-    const totalQty = groupedList.reduce((acc, curr) => acc + curr.totalQuantity, 0);
+    const workers = Array.from(workerMap.values()).sort((a, b) =>
+      a.empCardNo.localeCompare(b.empCardNo, undefined, { numeric: true, sensitivity: 'base' })
+    );
 
-    const rowsHtml = groupedList.map((grp) => `
-      <tr>
-        <td style="border: 1px solid #000; padding: 4px 6px; text-align: left; font-size: 8pt;">${grp.dateDay}</td>
-        <td style="border: 1px solid #000; padding: 4px 6px; text-align: left; font-size: 8pt; font-weight: bold;">${grp.styleNo}</td>
-        <td style="border: 1px solid #000; padding: 4px 6px; text-align: left; font-size: 8pt;">${grp.processName}</td>
-        <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-size: 8pt;">${grp.totalQuantity.toFixed(2)}</td>
-        <td style="border: 1px solid #000; padding: 4px 6px; text-align: center; font-size: 8pt;"></td>
-      </tr>
-    `).join('');
+    const totalWorkers = workers.length;
+
+    const pagesHtml = totalWorkers > 0
+      ? workers.map((w, idx) => {
+        const rows = Array.from(w.groupedMap.values())
+          .map(grp => {
+            const sortedDates = Array.from(grp.dateIsoSet).sort();
+            const dayList = [];
+            const seenDays = new Set();
+            for (const d of sortedDates) {
+              const dayNum = String(parseInt(d.slice(8, 10), 10));
+              if (!seenDays.has(dayNum)) {
+                seenDays.add(dayNum);
+                dayList.push(dayNum);
+              }
+            }
+            return {
+              dateDisplay: dayList.length > 0 ? dayList.join(', ') : '—',
+              styleNo: grp.styleNo,
+              processName: grp.processName,
+              totalQuantity: grp.totalQuantity
+            };
+          })
+          .sort((a, b) => {
+            const sCmp = a.styleNo.localeCompare(b.styleNo, undefined, { numeric: true, sensitivity: 'base' });
+            if (sCmp !== 0) return sCmp;
+            return a.processName.localeCompare(b.processName, undefined, { sensitivity: 'base' });
+          });
+        const totalQty = rows.reduce((acc, r) => acc + r.totalQuantity, 0);
+        const rowsHtml = rows.map(grp => `
+            <tr>
+              <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: left; font-size: 7pt;">${grp.dateDisplay}</td>
+              <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: left; font-size: 7pt; font-weight: bold;">${grp.styleNo}</td>
+              <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: left; font-size: 7pt;">${grp.processName}</td>
+              <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: right; font-size: 7pt;">${grp.totalQuantity.toFixed(2)}</td>
+              <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: center; font-size: 7pt;"></td>
+            </tr>
+          `).join('');
+
+        return `
+            <div class="worker-sheet ${idx < totalWorkers - 1 ? 'page-break' : ''}">
+              <table class="data-table">
+                <thead>
+                  <tr class="repeat-header-row">
+                    <th colSpan="5" style="border: none; padding: 0 0 8px 0; font-weight: normal; text-transform: none; text-align: left; background: #fff;">
+                      <div class="header">
+                        <div class="company-name">${companyName}</div>
+                        <div class="company-address">${companyAddress}</div>
+                        <div style="position: relative;">
+                          <div class="sheet-title-box">PRODUCTION SHEET</div>
+                          <div class="date-top-right">Print :                 </div>
+                        </div>
+                      </div>
+
+                      <div class="double-divider"></div>
+
+                      <table class="meta-table">
+                        <tr>
+                          <td style="width: 55%; border: none;"><span class="field-label">NAME :</span> <span class="field-value meta-lg">${w.empName}</span></td>
+                          <td style="width: 45%; border: none;"><span class="field-label">MACHINE NO. :</span> <span class="field-value">___________</span></td>
+                        </tr>
+                        <tr>
+                          <td style="border: none;"><span class="field-label">SECTION :</span> <span class="field-value meta-lg">${w.sectionName}</span></td>
+                          <td style="border: none;"><span class="field-label">CARDNO :</span> <span class="field-value meta-lg">${w.empCardNo}</span></td>
+                        </tr>
+                        <tr>
+                          <td style="border: none;"><span class="field-label">SUPERVISOR :</span> <span class="field-value">___________</span> &nbsp; <span class="field-label">BLOCK :</span> <span class="field-value" style="min-width:60px;">${w.blockName}</span></td>
+                          <td style="border: none;"><span class="field-label">MONTH :</span> <span class="field-value meta-lg">${monthStr}</span></td>
+                        </tr>
+                      </table>
+                    </th>
+                  </tr>
+                  <tr>
+                    <th style="width: 18%; text-align: left;">DATE OF ISSUE</th>
+                    <th style="width: 30%; text-align: left;">STYLE NO</th>
+                    <th style="width: 30%; text-align: left;">PROCESS / TYPE</th>
+                    <th style="width: 12%; text-align: right;">QTY</th>
+                    <th style="width: 10%; text-align: center;">REMARKS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rowsHtml}
+                  <tr class="total-row">
+                    <td colSpan="3" style="text-align: right; border-right: none; padding: 3.5px 5px;">Total :</td>
+                    <td style="text-align: right; border-left: none; padding: 3.5px 5px;">${totalQty.toFixed(0)} pcs</td>
+                    <td style="border-left: none;"></td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <div class="worker-sign">Worker Signature</div>
+            </div>
+          `;
+      }).join('')
+      : `
+        <div class="header">
+          <div class="company-name">${companyName}</div>
+          <div class="company-address">${companyAddress}</div>
+          <div class="sheet-title-box">PRODUCTION SHEET</div>
+        </div>
+        <div style="text-align:center; padding: 40px; font-size: 11pt; border: 1px solid #000; margin-top: 20px;">
+          নির্বাচিত ফিল্টার ও তারিখে কোনো প্রোডাকশন ডাটা পাওয়া যায়নি (No production data found).
+        </div>
+      `;
 
     const htmlContent = `
       <!DOCTYPE html>
@@ -368,14 +535,21 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
         <style>
           @page {
             size: A4 portrait;
-            margin: 12mm 12mm 12mm 12mm;
+            margin: 12mm 12mm 24mm 12mm;
           }
           body {
             font-family: Arial, Helvetica, sans-serif;
             color: #000;
             background: #fff;
             margin: 0;
-            padding: 10px;
+            padding: 0;
+          }
+          .worker-sheet {
+            box-sizing: border-box;
+          }
+          .page-break {
+            page-break-after: always;
+            break-after: page;
           }
           .header {
             text-align: center;
@@ -400,7 +574,7 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
           }
           .date-top-right {
             float: right;
-            font-size: 9pt;
+            font-size: 8.5pt;
             font-weight: normal;
             margin-top: 8px;
           }
@@ -415,11 +589,14 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 10px;
-            font-size: 9pt;
+            font-size: 9.5pt;
           }
+          table.data-table table.meta-table td,
           .meta-table td {
-            padding: 4px 2px;
+            border: none;
+            padding: 3.5px 2px;
             vertical-align: bottom;
+            font-size: 9.5pt;
           }
           .field-label {
             font-weight: bold;
@@ -430,30 +607,48 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
             min-width: 120px;
             padding-left: 5px;
           }
+          .field-value.meta-lg {
+            font-size: 11pt;
+            font-weight: bold;
+          }
           table.data-table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 5px;
+            margin-top: 0;
+          }
+          table.data-table thead {
+            display: table-header-group;
+          }
+          table.data-table tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
           }
           table.data-table th {
             border: 1.5px solid #000;
-            padding: 5px 6px;
-            font-size: 8pt;
+            padding: 3.5px 5px;
+            font-size: 7pt;
             font-weight: bold;
             text-transform: uppercase;
             background-color: #fff;
           }
           table.data-table td {
             border: 1px solid #000;
-            padding: 4px 6px;
+            padding: 2.5px 5px;
+            font-size: 7pt;
+          }
+          table.data-table tr.zero-rate-row td {
+            background-color: #fee2e2;
+            color: #b91c1c;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
           }
           .total-row td {
             border: 1.5px solid #000;
             font-weight: bold;
-            font-size: 9pt;
+            font-size: 7.5pt;
           }
           .worker-sign {
-            margin-top: 60px;
+            margin-top: 40px;
             float: right;
             text-align: center;
             font-size: 9pt;
@@ -462,10 +657,12 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
             padding-top: 4px;
           }
           .footer-signs {
-            margin-top: 100px;
+            margin-top: auto;
+            padding-top: 24px;
             width: 100%;
             display: flex;
             justify-content: space-between;
+            align-items: flex-end;
             font-size: 8.5pt;
             clear: both;
           }
@@ -478,67 +675,7 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
         </style>
       </head>
       <body>
-        <div class="header">
-          <div class="company-name">${companyName}</div>
-          <div class="company-address">${companyAddress}</div>
-          <div style="position: relative;">
-            <div class="sheet-title-box">PRODUCTION SHEET</div>
-            <div class="date-top-right">Date : ________</div>
-          </div>
-        </div>
-
-        <div class="double-divider"></div>
-
-        <table class="meta-table">
-          <tr>
-            <td style="width: 55%;"><span class="field-label">NAME :</span> <span class="field-value">${empName}</span></td>
-            <td style="width: 45%;"><span class="field-label">MACHINE NO. :</span> <span class="field-value">___________</span></td>
-          </tr>
-          <tr>
-            <td><span class="field-label">SECTION :</span> <span class="field-value">${sectionName}</span></td>
-            <td><span class="field-label">CARDNO :</span> <span class="field-value">${empCardNo}</span></td>
-          </tr>
-          <tr>
-            <td><span class="field-label">SUPERVISOR :</span> <span class="field-value">___________</span> &nbsp; <span class="field-label">BLOCK :</span> <span class="field-value" style="min-width:60px;">Nil</span></td>
-            <td><span class="field-label">MONTH :</span> <span class="field-value">${monthStr}</span></td>
-          </tr>
-        </table>
-
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th style="width: 18%; text-align: left;">DATE OF ISSUE</th>
-              <th style="width: 25%; text-align: left;">STYLE NO</th>
-              <th style="width: 35%; text-align: left;">PROCESS / TYPE</th>
-              <th style="width: 12%; text-align: right;">QTY</th>
-              <th style="width: 10%; text-align: center;">REMARKS</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml.length > 0 ? rowsHtml : `
-              <tr>
-                <td style="border:1px solid #000; padding:4px;">1</td>
-                <td style="border:1px solid #000; padding:4px; font-weight:bold;">MEPI</td>
-                <td style="border:1px solid #000; padding:4px;">100% OR COTTON 2/40</td>
-                <td style="border:1px solid #000; padding:4px; text-align:right;">34.00</td>
-                <td style="border:1px solid #000; padding:4px;"></td>
-              </tr>
-            `}
-            <tr class="total-row">
-              <td colSpan="3" style="text-align: right; border-right: none; padding: 5px;">Total :</td>
-              <td style="text-align: right; border-left: none; padding: 5px;">${totalQty > 0 ? totalQty.toFixed(0) : '102'} lbs</td>
-              <td style="border-left: none;"></td>
-            </tr>
-          </tbody>
-        </table>
-
-        <div class="worker-sign">Worker Signature</div>
-
-        <div class="footer-signs">
-          <div class="sign-line">Supervisor</div>
-          <div>Page 1 of 1</div>
-          <div class="sign-line">In-Charge</div>
-        </div>
+        ${pagesHtml}
       </body>
       </html>
     `;
@@ -549,12 +686,21 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
     });
 
     const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
+    await page.setContent(htmlContent, { waitUntil: 'domcontentloaded' });
 
     const uint8Pdf = await page.pdf({
       format: 'A4',
       printBackground: true,
-      margin: { top: '12mm', right: '12mm', bottom: '12mm', left: '12mm' }
+      displayHeaderFooter: true,
+      headerTemplate: '<div></div>',
+      footerTemplate: `
+        <div style="width: 100%; padding: 0 12mm 4mm 12mm; font-family: Arial, Helvetica, sans-serif; font-size: 8.5pt; color: #000; display: flex; justify-content: space-between; align-items: flex-end; box-sizing: border-box;">
+          <div style="border-top: 1px solid #000; width: 120px; text-align: center; padding-top: 4px;">Supervisor</div>
+          <div>Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>
+          <div style="border-top: 1px solid #000; width: 120px; text-align: center; padding-top: 4px;">In-Charge</div>
+        </div>
+      `,
+      margin: { top: '12mm', right: '12mm', bottom: '24mm', left: '12mm' }
     });
 
     await browser.close();
@@ -576,7 +722,7 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
 exports.generateMonthlyWagesPdf = async (req, res) => {
   let browser = null;
   try {
-    const { section_id, style_id, startDate, endDate, search } = req.query;
+    const { section_id, block_id, style_id, startDate, endDate, search } = req.query;
 
     const { companyName, companyAddress } = await getCompanyHeaderInfo(req.unitId);
 
@@ -584,7 +730,15 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
     if (section_id && section_id !== 'All') where.section_id = parseInt(section_id);
     if (style_id && style_id !== 'All') where.style_id = parseInt(style_id);
     if (search && search !== 'All' && search.trim() !== '') {
-      where.employee = { card_no: search.trim() };
+      const cardList = search.split(',').map(s => s.trim()).filter(Boolean);
+      if (cardList.length === 1) {
+        where.employee = { ...(where.employee || {}), card_no: cardList[0] };
+      } else if (cardList.length > 1) {
+        where.employee = { ...(where.employee || {}), card_no: { in: cardList } };
+      }
+    }
+    if (block_id && block_id !== 'All') {
+      where.employee = { ...(where.employee || {}), block_id: parseInt(block_id) };
     }
     if (startDate || endDate) {
       where.production_date = {};
@@ -612,74 +766,204 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
         section: { select: { name: true } },
         style: { select: { style_no: true, buyer: { select: { name: true } } } },
         process: { select: { process_name: true } },
-        employee: { select: { id: true, card_no: true, name: true } }
+        employee: {
+          select: {
+            id: true,
+            card_no: true,
+            name: true,
+            block: { select: { name: true } }
+          }
+        }
       },
-      orderBy: { id: 'desc' }
+      orderBy: [{ production_date: 'asc' }, { id: 'asc' }]
     });
 
     const sectionIds = [...new Set(list.map(i => i.section_id).filter(Boolean))];
     const pieceRates = sectionIds.length > 0
       ? await prisma.pieceRate.findMany({
-          where: { section_id: { in: sectionIds } },
-          select: { section_id: true, style_id: true, process_id: true, rate: true }
-        })
+        where: { section_id: { in: sectionIds } },
+        select: { section_id: true, style_id: true, process_id: true, rate: true, effective_date: true },
+        orderBy: [{ effective_date: 'desc' }, { id: 'desc' }]
+      })
       : [];
 
+    const endDateObj = endDate ? new Date(`${endDate}T23:59:59.999Z`) : new Date();
     const pieceRateMap = new Map();
+    const fallbackRateMap = new Map();
     for (const r of pieceRates) {
       const prKey = `${r.section_id}-${r.style_id}-${r.process_id}`;
-      if (!pieceRateMap.has(prKey)) {
-        pieceRateMap.set(prKey, Number(r.rate));
+      const rateVal = Number(r.rate) || 0;
+      if (!fallbackRateMap.has(prKey)) fallbackRateMap.set(prKey, rateVal);
+      if (!pieceRateMap.has(prKey) && r.effective_date <= endDateObj) {
+        pieceRateMap.set(prKey, rateVal);
       }
     }
 
-    const firstRecord = list[0] || {};
-    let empCardNo = firstRecord.employee?.card_no || '—';
-    let empName = firstRecord.employee?.name || '—';
-    const sectionName = firstRecord.section?.name || 'Auto Winding';
-    const monthStr = startDate ? new Date(startDate).toLocaleString('default', { month: 'long', year: 'numeric' }) : 'July 2026';
+    let defaultSectionName = 'All Sections';
+    if (section_id && section_id !== 'All') {
+      const targetSec = await prisma.section.findUnique({ where: { id: parseInt(section_id) }, select: { name: true } });
+      if (targetSec) defaultSectionName = targetSec.name;
+    } else if (list[0]?.section?.name) {
+      defaultSectionName = list[0].section.name;
+    }
 
-    let totalPcs = 0;
-    let totalAmount = 0;
+    const monthStr = formatReportMonthRange(startDate, endDate);
+    const printDateStr = new Date().toLocaleDateString('en-GB');
 
-    // Group production entries by (Style, Process) to show each unique combination ONCE with total quantity and amount
-    const groupedWagesMap = new Map();
-
-    list.forEach(item => {
+    // Group production entries PER CARD NO (each worker gets their own separate wages sheet)
+    const workerMap = new Map();
+    for (const item of list) {
+      const empId = item.employee?.id || item.card_no_id;
+      const empCardNo = item.employee?.card_no || String(empId);
+      if (!workerMap.has(empId)) {
+        workerMap.set(empId, {
+          empCardNo,
+          empName: item.employee?.name || '—',
+          sectionName: item.section?.name || defaultSectionName,
+          blockName: item.employee?.block?.name || 'Nil',
+          groupedWagesMap: new Map()
+        });
+      }
+      const worker = workerMap.get(empId);
       const key = `${item.style_id}-${item.process_id}`;
       const prKey = `${item.section_id}-${item.style_id}-${item.process_id}`;
-      const rate = pieceRateMap.has(prKey) ? pieceRateMap.get(prKey) : 1.25;
+      const rate = pieceRateMap.has(prKey)
+        ? pieceRateMap.get(prKey)
+        : (fallbackRateMap.get(prKey) || 0);
 
-      if (!groupedWagesMap.has(key)) {
-        groupedWagesMap.set(key, {
-          styleNo: item.style?.style_no || 'MEPI',
-          processName: item.process?.process_name || '100% OR COTTON 2/40',
-          rate: rate,
+      if (!worker.groupedWagesMap.has(key)) {
+        worker.groupedWagesMap.set(key, {
+          styleNo: item.style?.style_no || '—',
+          processName: item.process?.process_name || '—',
+          rate,
           totalPcs: 0
         });
       }
+      worker.groupedWagesMap.get(key).totalPcs += Number(item.quantity) || 0;
+    }
 
-      const existing = groupedWagesMap.get(key);
-      existing.totalPcs += Number(item.quantity) || 0;
-    });
+    const workers = Array.from(workerMap.values()).sort((a, b) =>
+      a.empCardNo.localeCompare(b.empCardNo, undefined, { numeric: true, sensitivity: 'base' })
+    );
 
-    const groupedWagesList = Array.from(groupedWagesMap.values());
+    const totalWorkers = workers.length;
 
-    const rowsHtml = groupedWagesList.map((item) => {
-      const amount = item.totalPcs * item.rate;
-      totalPcs += item.totalPcs;
-      totalAmount += amount;
+    const pagesHtml = totalWorkers > 0
+      ? workers.map((w, idx) => {
+        const groupedWagesList = Array.from(w.groupedWagesMap.values()).sort((a, b) => {
+          const sCmp = a.styleNo.localeCompare(b.styleNo, undefined, { numeric: true, sensitivity: 'base' });
+          if (sCmp !== 0) return sCmp;
+          return a.processName.localeCompare(b.processName, undefined, { sensitivity: 'base' });
+        });
 
-      return `
-        <tr>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-weight: bold; font-size: 8pt;">${item.styleNo}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 8pt;">${item.processName}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-size: 8pt;">${item.totalPcs.toFixed(2)}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-size: 8pt;">${item.rate.toFixed(2)}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; text-align: right; font-size: 8pt; font-weight: bold;">${amount.toFixed(2)}</td>
-        </tr>
+        let totalPcs = 0;
+        let totalAmount = 0;
+
+        const rowsHtml = groupedWagesList.map(item => {
+          const amount = item.totalPcs * item.rate;
+          totalPcs += item.totalPcs;
+          totalAmount += amount;
+          const isZeroRate = !item.rate || Number(item.rate) <= 0;
+          return `
+              <tr${isZeroRate ? ' class="zero-rate-row"' : ''}>
+                <td style="border: 1px solid #000; padding: 2.5px 5px; font-weight: bold; font-size: 7pt;">${item.styleNo}</td>
+                <td style="border: 1px solid #000; padding: 2.5px 5px; font-size: 7pt;">${item.processName}</td>
+                <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: right; font-size: 7pt;">${item.totalPcs.toFixed(2)}</td>
+                <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: right; font-size: 7pt;">${item.rate.toFixed(2)}</td>
+                <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: right; font-size: 7pt; font-weight: bold;">${amount.toFixed(2)}</td>
+              </tr>
+            `;
+        }).join('');
+
+        return `
+            <div class="worker-sheet ${idx < totalWorkers - 1 ? 'page-break' : ''}">
+              <table class="data-table">
+                <thead>
+                  <tr class="repeat-header-row">
+                    <th colSpan="5" style="border: none; padding: 0 0 8px 0; font-weight: normal; text-transform: none; text-align: left; background: #fff;">
+                      <div class="header">
+                        <div class="company-name">${companyName}</div>
+                        <div class="company-address">${companyAddress}</div>
+                        <div style="position: relative;">
+                          <div class="sheet-title-box">PRODUCTION WAGES SHEET</div>
+                          <div class="date-top-right">Print Date : ${printDateStr}</div>
+                        </div>
+                      </div>
+
+                      <div class="double-divider"></div>
+
+                      <table class="meta-table">
+                        <tr>
+                          <td style="width: 50%; border: none;"><span class="field-label">CARD NO. :</span> <span class="field-value meta-lg">${w.empCardNo}</span></td>
+                          <td style="width: 50%; border: none;"><span class="field-label">MACHINE NO. :</span> <span class="field-value">___________</span></td>
+                        </tr>
+                        <tr>
+                          <td style="border: none;"><span class="field-label">NAME :</span> <span class="field-value meta-lg">${w.empName}</span></td>
+                          <td style="border: none;"><span class="field-label">MONTH :</span> <span class="field-value meta-lg">${monthStr}</span></td>
+                        </tr>
+                        <tr>
+                          <td style="border: none;"><span class="field-label">SECTION :</span> <span class="field-value meta-lg">${w.sectionName}</span> &nbsp; <span class="field-label">Block :</span> <span class="field-value" style="min-width:40px;">${w.blockName}</span></td>
+                          <td style="border: none;"><span class="field-label">ATTENDANCE :</span> <span class="field-value">___________</span></td>
+                        </tr>
+                        <tr>
+                          <td style="border: none;"><span class="field-label">SUPERVISOR :</span> <span class="field-value">___________</span></td>
+                          <td style="border: none;"><span class="field-label">IN-CHARGE :</span> <span class="field-value">___________</span></td>
+                        </tr>
+                      </table>
+                    </th>
+                  </tr>
+                  <tr>
+                    <th style="width: 31%; text-align: left;">STYLE</th>
+                    <th style="width: 29%; text-align: left;">PROCESS / TYPE</th>
+                    <th style="width: 15%; text-align: right;">NO. OF PCS</th>
+                    <th style="width: 12%; text-align: right;">RATE</th>
+                    <th style="width: 13%; text-align: right;">AMOUNT</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${rowsHtml}
+                  <tr class="total-row">
+                    <td colSpan="2" style="text-align: right; border-right: none; padding: 3.5px 5px;">Total :</td>
+                    <td style="text-align: right; border-left: none; border-right: none; padding: 3.5px 5px;">${totalPcs.toFixed(2)} pcs</td>
+                    <td style="border-left: none; border-right: none;"></td>
+                    <td style="text-align: right; border-left: none; padding: 3.5px 5px;">${totalAmount.toFixed(2)}</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <table class="summary-calc-table">
+                <tr>
+                  <td style="width: 15%;">PROD. WAGE</td>
+                  <td style="width: 18%; text-align: center;">${Math.round(totalAmount)}</td>
+                  <td style="width: 17%;">ATTN. BONUS</td>
+                  <td style="width: 17%;"></td>
+                  <td style="width: 16%;">PRODN. BONUS</td>
+                  <td style="width: 17%;"></td>
+                </tr>
+                <tr>
+                  <td>NO. WORK</td>
+                  <td></td>
+                  <td>MIN. WAGES ADJ.</td>
+                  <td></td>
+                  <td>GROSS PAY</td>
+                  <td></td>
+                </tr>
+              </table>
+
+              <div class="worker-sign">Worker Signature</div>
+            </div>
+          `;
+      }).join('')
+      : `
+        <div class="header">
+          <div class="company-name">${companyName}</div>
+          <div class="company-address">${companyAddress}</div>
+          <div class="sheet-title-box">PRODUCTION WAGES SHEET</div>
+        </div>
+        <div style="text-align:center; padding: 40px; font-size: 11pt; border: 1px solid #000; margin-top: 20px;">
+          নির্বাচিত ফিল্টার ও তারিখে কোনো ওয়েজেস/প্রোডাকশন ডাটা পাওয়া যায়নি (No wages data found).
+        </div>
       `;
-    }).join('');
 
     const htmlContent = `
       <!DOCTYPE html>
@@ -690,14 +974,21 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
         <style>
           @page {
             size: A4 portrait;
-            margin: 12mm 12mm 12mm 12mm;
+            margin: 12mm 12mm 24mm 12mm;
           }
           body {
             font-family: Arial, Helvetica, sans-serif;
             color: #000;
             background: #fff;
             margin: 0;
-            padding: 10px;
+            padding: 0;
+          }
+          .worker-sheet {
+            box-sizing: border-box;
+          }
+          .page-break {
+            page-break-after: always;
+            break-after: page;
           }
           .header {
             text-align: center;
@@ -722,7 +1013,7 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
           }
           .date-top-right {
             float: right;
-            font-size: 9pt;
+            font-size: 8.5pt;
             margin-top: 8px;
           }
           .double-divider {
@@ -736,11 +1027,14 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
             width: 100%;
             border-collapse: collapse;
             margin-bottom: 10px;
-            font-size: 8.5pt;
+            font-size: 9pt;
           }
+          table.data-table table.meta-table td,
           .meta-table td {
+            border: none;
             padding: 3px 2px;
             vertical-align: bottom;
+            font-size: 9pt;
           }
           .field-label {
             font-weight: bold;
@@ -751,27 +1045,45 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
             min-width: 110px;
             padding-left: 4px;
           }
+          .field-value.meta-lg {
+            font-size: 11pt;
+            font-weight: bold;
+          }
           table.data-table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 5px;
+            margin-top: 0;
+          }
+          table.data-table thead {
+            display: table-header-group;
+          }
+          table.data-table tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
           }
           table.data-table th {
             border: 1.5px solid #000;
-            padding: 5px 6px;
-            font-size: 8pt;
+            padding: 3.5px 5px;
+            font-size: 7pt;
             font-weight: bold;
             text-transform: uppercase;
             background-color: #fff;
           }
           table.data-table td {
             border: 1px solid #000;
-            padding: 4px 6px;
+            padding: 2.5px 5px;
+            font-size: 7pt;
+          }
+          table.data-table tr.zero-rate-row td {
+            background-color: #fee2e2;
+            color: #b91c1c;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
           }
           .total-row td {
             border: 1.5px solid #000;
             font-weight: bold;
-            font-size: 8.5pt;
+            font-size: 7.5pt;
           }
           table.summary-calc-table {
             width: 100%;
@@ -785,7 +1097,7 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
             padding: 4px 6px;
           }
           .worker-sign {
-            margin-top: 40px;
+            margin-top: 35px;
             border-top: 1px solid #000;
             width: 150px;
             text-align: center;
@@ -793,10 +1105,12 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
             padding-top: 4px;
           }
           .footer-signs {
-            margin-top: 90px;
+            margin-top: auto;
+            padding-top: 24px;
             width: 100%;
             display: flex;
             justify-content: space-between;
+            align-items: flex-end;
             font-size: 8.5pt;
           }
           .sign-line {
@@ -808,93 +1122,7 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
         </style>
       </head>
       <body>
-        <div class="header">
-          <div class="company-name">${companyName}</div>
-          <div class="company-address">${companyAddress}</div>
-          <div style="position: relative;">
-            <div class="sheet-title-box">PRODUCTION WAGES SHEET</div>
-            <div class="date-top-right">Date : ________</div>
-          </div>
-        </div>
-
-        <div class="double-divider"></div>
-
-        <table class="meta-table">
-          <tr>
-            <td style="width: 50%;"><span class="field-label">CARD NO. :</span> <span class="field-value">${empCardNo}</span></td>
-            <td style="width: 50%;"><span class="field-label">MACHINE NO. :</span> <span class="field-value">___________</span></td>
-          </tr>
-          <tr>
-            <td><span class="field-label">NAME :</span> <span class="field-value">${empName}</span></td>
-            <td><span class="field-label">MONTH :</span> <span class="field-value">${monthStr}</span></td>
-          </tr>
-          <tr>
-            <td><span class="field-label">SECTION :</span> <span class="field-value">${sectionName}</span> &nbsp; <span class="field-label">Block :</span> <span class="field-value" style="min-width:40px;">Nil</span></td>
-            <td><span class="field-label">ATTENDANCE :</span> <span class="field-value">___________</span></td>
-          </tr>
-          <tr>
-            <td><span class="field-label">SUPERVISOR :</span> <span class="field-value">___________</span></td>
-            <td><span class="field-label">IN-CHARGE :</span> <span class="field-value">___________</span></td>
-          </tr>
-        </table>
-
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th style="width: 25%; text-align: left;">STYLE</th>
-              <th style="width: 35%; text-align: left;">PROCESS / TYPE</th>
-              <th style="width: 15%; text-align: right;">NO. OF PCS</th>
-              <th style="width: 12%; text-align: right;">RATE</th>
-              <th style="width: 13%; text-align: right;">AMOUNT</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${rowsHtml.length > 0 ? rowsHtml : `
-              <tr>
-                <td style="border:1px solid #000; padding:4px; font-weight:bold;">MEPI</td>
-                <td style="border:1px solid #000; padding:4px;">100% OR COTTON 2/40</td>
-                <td style="border:1px solid #000; padding:4px; text-align:right;">34.00</td>
-                <td style="border:1px solid #000; padding:4px; text-align:right;">1.25</td>
-                <td style="border:1px solid #000; padding:4px; text-align:right; font-weight:bold;">42.50</td>
-              </tr>
-            `}
-            <tr class="total-row">
-              <td colSpan="2" style="text-align: right; border-right: none; padding: 4px;">Total :</td>
-              <td style="text-align: right; border-left: none; border-right: none; padding: 4px;">${totalPcs > 0 ? totalPcs.toFixed(2) : '102.00'} lbs</td>
-              <td style="border-left: none; border-right: none;"></td>
-              <td style="text-align: right; border-left: none; padding: 4px;">${totalAmount > 0 ? totalAmount.toFixed(2) : '127.50'}</td>
-            </tr>
-          </tbody>
-        </table>
-
-        <table class="summary-calc-table">
-          <tr>
-            <td style="width: 15%;">PROD. WAGE</td>
-            <td style="width: 18%; text-align: center;">${totalAmount > 0 ? totalAmount.toFixed(0) : '128'}</td>
-            <td style="width: 17%;">ATTN. BONUS</td>
-            <td style="width: 17%;"></td>
-            <td style="width: 16%;">PRODN. BONUS</td>
-            <td style="width: 17%;"></td>
-          </tr>
-          <tr>
-            <td>NO. WORK</td>
-            <td></td>
-            <td>MIN. WAGES ADJ.</td>
-            <td></td>
-            <td>GROSS PAY</td>
-            <td></td>
-          </tr>
-        </table>
-
-        <div class="worker-sign">Worker Signature</div>
-
-        <div class="footer-signs">
-          <div class="sign-line">Checked By</div>
-          <div class="sign-line">Prod. Manager</div>
-          <div>Page 1 of 1</div>
-          <div class="sign-line">AC Signature</div>
-          <div class="sign-line">Authorized By</div>
-        </div>
+        ${pagesHtml}
       </body>
       </html>
     `;
@@ -905,12 +1133,23 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
     });
 
     const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
+    await page.setContent(htmlContent, { waitUntil: 'domcontentloaded' });
 
     const uint8Pdf = await page.pdf({
       format: 'A4',
       printBackground: true,
-      margin: { top: '12mm', right: '12mm', bottom: '12mm', left: '12mm' }
+      displayHeaderFooter: true,
+      headerTemplate: '<div></div>',
+      footerTemplate: `
+        <div style="width: 100%; padding: 0 12mm 4mm 12mm; font-family: Arial, Helvetica, sans-serif; font-size: 8.5pt; color: #000; display: flex; justify-content: space-between; align-items: flex-end; box-sizing: border-box;">
+          <div style="border-top: 1px solid #000; width: 100px; text-align: center; padding-top: 4px;">Checked By</div>
+          <div style="border-top: 1px solid #000; width: 100px; text-align: center; padding-top: 4px;">Prod. Manager</div>
+          <div>Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>
+          <div style="border-top: 1px solid #000; width: 100px; text-align: center; padding-top: 4px;">AC Signature</div>
+          <div style="border-top: 1px solid #000; width: 100px; text-align: center; padding-top: 4px;">Authorized By</div>
+        </div>
+      `,
+      margin: { top: '12mm', right: '12mm', bottom: '24mm', left: '12mm' }
     });
 
     await browser.close();
@@ -1101,16 +1340,16 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
 
       return `
         <tr>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 7.5pt; text-align: left;">${item.buyerName}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 7.5pt; font-weight: bold; text-align: left;">${item.styleNo}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 7.5pt; text-align: left;">${item.processName}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 7.5pt; text-align: right;">${orderQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 7.5pt; text-align: right;">${totalProdQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 7.5pt; text-align: right;">${prevSalaryQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 7.5pt; text-align: right;">${presentSalaryQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 7.5pt; text-align: right;">${totalSalaryQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 7.5pt; text-align: right;">${mainProdQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
-          <td style="border: 1px solid #000; padding: 4px 6px; font-size: 7.5pt; text-align: right;">${balanceQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+          <td style="border: 1px solid #000; padding: 2.5px 4px; font-size: 6.5pt; text-align: left;">${item.buyerName}</td>
+          <td style="border: 1px solid #000; padding: 2.5px 4px; font-size: 6.5pt; font-weight: bold; text-align: left;">${item.styleNo}</td>
+          <td style="border: 1px solid #000; padding: 2.5px 4px; font-size: 6.5pt; text-align: left;">${item.processName}</td>
+          <td style="border: 1px solid #000; padding: 2.5px 4px; font-size: 6.5pt; text-align: right;">${orderQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+          <td style="border: 1px solid #000; padding: 2.5px 4px; font-size: 6.5pt; text-align: right;">${totalProdQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+          <td style="border: 1px solid #000; padding: 2.5px 4px; font-size: 6.5pt; text-align: right;">${prevSalaryQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+          <td style="border: 1px solid #000; padding: 2.5px 4px; font-size: 6.5pt; text-align: right;">${presentSalaryQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+          <td style="border: 1px solid #000; padding: 2.5px 4px; font-size: 6.5pt; text-align: right;">${totalSalaryQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+          <td style="border: 1px solid #000; padding: 2.5px 4px; font-size: 6.5pt; text-align: right;">${mainProdQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
+          <td style="border: 1px solid #000; padding: 2.5px 4px; font-size: 6.5pt; text-align: right;">${balanceQty.toLocaleString('en-US', { minimumFractionDigits: 2 })}</td>
         </tr>
       `;
     }).join('');
@@ -1172,8 +1411,8 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
           }
           table.data-table th {
             border: 1px solid #000;
-            padding: 5px 4px;
-            font-size: 7.5pt;
+            padding: 3.5px 3px;
+            font-size: 6.5pt;
             font-weight: bold;
             text-align: center;
             background-color: #fff;
@@ -1181,12 +1420,13 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
           }
           table.data-table td {
             border: 1px solid #000;
-            padding: 4px 5px;
+            padding: 2.5px 4px;
+            font-size: 6.5pt;
           }
           .total-row td {
             border: 1px solid #000;
             font-weight: bold;
-            font-size: 8pt;
+            font-size: 7pt;
           }
           .footer-signs {
             margin-top: 70px;
@@ -1227,16 +1467,16 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
         <table class="data-table">
           <thead>
             <tr>
-              <th style="width: 15%;">BuyerName</th>
-              <th style="width: 11%;">StyleName</th>
-              <th style="width: 18%;">Process</th>
-              <th style="width: 8%;">Order<br>Quantity</th>
+              <th style="width: 10%;">BuyerName</th>
+              <th style="width: 20%;">StyleName</th>
+              <th style="width: 15%;">Process</th>
+              <th style="width: 7.5%;">Order<br>Quantity</th>
               <th style="width: 8%;">Total Prod.<br>Qty</th>
-              <th style="width: 8.5%;">Previous<br>Salary Qty</th>
-              <th style="width: 8.5%;">Present<br>Salary Qty</th>
-              <th style="width: 8.5%;">Total Salary<br>Quantity</th>
+              <th style="width: 8%;">Previous<br>Salary Qty</th>
+              <th style="width: 8%;">Present<br>Salary Qty</th>
+              <th style="width: 8%;">Total Salary<br>Quantity</th>
               <th style="width: 8%;">Main Prod.<br>Quantity</th>
-              <th style="width: 8.5%;">Balance<br>Quantity</th>
+              <th style="width: 7.5%;">Balance<br>Quantity</th>
             </tr>
           </thead>
           <tbody>
@@ -1312,11 +1552,11 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
   }
 };
 
-// 6. Monthly Rate Sheet Puppeteer PDF Exporter (Style, Process Group-Wise Single Rate View)
+// 6. Monthly Rate Sheet Puppeteer PDF Exporter (Buyer, Style, Process, Rate from piece_rates table)
 exports.generateMonthlyRateSheetPdf = async (req, res) => {
   let browser = null;
   try {
-    const { section_id, startDate, endDate } = req.query;
+    const { section_id, department_id, startDate, endDate } = req.query;
 
     if (!section_id || section_id === 'All') {
       return res.status(400).send('<html><body style="font-family:sans-serif; text-align:center; padding:50px; color:#e11d48;"><h2>সেকশন নির্বাচন করা বাধ্যতামূলক! (Section is required)</h2><p>দয়া করে ফিল্টার প্যানেল থেকে সেকশন সিলেক্ট করুন।</p></body></html>');
@@ -1324,82 +1564,86 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
 
     const { companyName, companyAddress } = await getCompanyHeaderInfo(req.unitId);
 
-    let sectionName = 'Auto Winding';
+    let sectionName = '—';
     const sec = await prisma.section.findUnique({ where: { id: parseInt(section_id) } });
     if (sec) sectionName = sec.name;
 
-    // Fetch all piece rates for this section with relations
+    // Build filter strictly on piece_rates table
+    const whereRate = { section_id: parseInt(section_id) };
+    if (department_id && department_id !== 'All') {
+      whereRate.section = { department_id: parseInt(department_id) };
+    }
+    if ((startDate && startDate.trim() !== '') || (endDate && endDate.trim() !== '')) {
+      whereRate.effective_date = {};
+      if (startDate && startDate.trim() !== '') {
+        const parts = startDate.trim().slice(0, 10).split('-');
+        if (parts.length === 3) {
+          whereRate.effective_date.gte = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 0, 0, 0, 0);
+        }
+      }
+      if (endDate && endDate.trim() !== '') {
+        const parts = endDate.trim().slice(0, 10).split('-');
+        if (parts.length === 3) {
+          whereRate.effective_date.lte = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]), 23, 59, 59, 999);
+        }
+      }
+    }
+
+    // Fetch filtered piece rates directly from piece_rates table (latest effective_date first)
     const pieceRates = await prisma.pieceRate.findMany({
-      where: { section_id: parseInt(section_id) },
+      where: whereRate,
       include: {
-        style: { select: { style_no: true } },
+        style: {
+          select: {
+            style_no: true,
+            buyer: { select: { name: true } }
+          }
+        },
         process: { select: { process_name: true } }
       },
       orderBy: [
-        { style_id: 'asc' },
-        { process_id: 'asc' }
+        { effective_date: 'desc' },
+        { id: 'desc' }
       ]
     });
 
-    // Also fetch production records in date range if specified
-    const whereProd = { section_id: parseInt(section_id) };
-    if (startDate && endDate) {
-      whereProd.production_date = {
-        gte: new Date(startDate),
-        lte: new Date(`${endDate}T23:59:59.999Z`)
-      };
-    }
-    if (req.unitId) {
-      whereProd.OR = [
-        { unit_id: req.unitId },
-        { section: { unit_id: req.unitId } }
-      ];
-    }
-
-    const productionList = await prisma.production.findMany({
-      where: whereProd,
-      include: {
-        style: { select: { style_no: true } },
-        process: { select: { process_name: true } }
-      }
-    });
-
-    // Group & Deduplicate by (style_id, process_id) -> Single Rate View
+    // Deduplicate by (style_id, process_id) keeping the latest effective_date rate
     const rateGroupMap = new Map();
-
-    // 1. Populate from pieceRates table
-    pieceRates.forEach(pr => {
+    for (const pr of pieceRates) {
       const key = `${pr.style_id}-${pr.process_id}`;
-      rateGroupMap.set(key, {
-        styleNo: pr.style?.style_no || '—',
-        processName: pr.process?.process_name || '—',
-        rate: Number(pr.rate) || 0
-      });
-    });
-
-    // 2. Populate from production records
-    productionList.forEach(item => {
-      const key = `${item.style_id}-${item.process_id}`;
       if (!rateGroupMap.has(key)) {
         rateGroupMap.set(key, {
-          styleNo: item.style?.style_no || '—',
-          processName: item.process?.process_name || '—',
-          rate: 0
+          buyerName: pr.style?.buyer?.name || '—',
+          styleNo: pr.style?.style_no || '—',
+          processName: pr.process?.process_name || '—',
+          rate: Number(pr.rate) || 0
         });
       }
+    }
+
+    const rateList = Array.from(rateGroupMap.values()).sort((a, b) => {
+      const bCmp = a.buyerName.localeCompare(b.buyerName, undefined, { sensitivity: 'base' });
+      if (bCmp !== 0) return bCmp;
+      const sCmp = a.styleNo.localeCompare(b.styleNo, undefined, { numeric: true, sensitivity: 'base' });
+      if (sCmp !== 0) return sCmp;
+      return a.processName.localeCompare(b.processName, undefined, { sensitivity: 'base' });
     });
 
-    const rateList = Array.from(rateGroupMap.values());
+    const monthStr = formatReportMonthRange(startDate, endDate);
     const currentDateStr = new Date().toLocaleDateString('en-GB');
 
-    const rowsHtml = rateList.map((item, index) => `
-      <tr>
-        <td style="border: 1px solid #000; padding: 5px 8px; text-align: center; font-size: 8.5pt;">${index + 1}</td>
-        <td style="border: 1px solid #000; padding: 5px 8px; text-align: left; font-size: 8.5pt; font-weight: bold;">${item.styleNo}</td>
-        <td style="border: 1px solid #000; padding: 5px 8px; text-align: left; font-size: 8.5pt;">${item.processName}</td>
-        <td style="border: 1px solid #000; padding: 5px 8px; text-align: right; font-size: 8.5pt; font-weight: bold; ${item.rate === 0 ? 'color: #dc2626;' : ''}">${item.rate.toFixed(2)}</td>
+    const rowsHtml = rateList.map((item, index) => {
+      const isZeroRate = !item.rate || Number(item.rate) <= 0;
+      return `
+      <tr${isZeroRate ? ' class="zero-rate-row"' : ''}>
+        <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: center; font-size: 7pt;">${index + 1}</td>
+        <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: left; font-size: 7pt;">${item.buyerName}</td>
+        <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: left; font-size: 7pt; font-weight: bold;">${item.styleNo}</td>
+        <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: left; font-size: 7pt;">${item.processName}</td>
+        <td style="border: 1px solid #000; padding: 2.5px 5px; text-align: right; font-size: 7pt; font-weight: bold;">${item.rate.toFixed(2)}</td>
       </tr>
-    `).join('');
+    `;
+    }).join('');
 
     const htmlContent = `
       <!DOCTYPE html>
@@ -1410,18 +1654,18 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
         <style>
           @page {
             size: A4 portrait;
-            margin: 12mm 10mm 12mm 10mm;
+            margin: 12mm 10mm 22mm 10mm;
           }
           body {
             font-family: Arial, Helvetica, sans-serif;
             color: #000;
             background: #fff;
             margin: 0;
-            padding: 10px;
+            padding: 0;
           }
           .header {
             text-align: center;
-            margin-bottom: 12px;
+            margin-bottom: 10px;
           }
           .company-name {
             font-size: 15pt;
@@ -1430,12 +1674,12 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
           }
           .company-address {
             font-size: 9pt;
-            margin-bottom: 14px;
+            margin-bottom: 10px;
           }
           .sheet-title-box {
             display: inline-block;
             border: 1.5px solid #000;
-            padding: 5px 28px;
+            padding: 4px 26px;
             font-size: 11pt;
             font-weight: bold;
             letter-spacing: 0.8px;
@@ -1443,95 +1687,89 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
           .meta-table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 15px;
-            margin-bottom: 10px;
-            font-size: 9.5pt;
+            margin-top: 10px;
+            margin-bottom: 4px;
+            font-size: 9pt;
             font-weight: bold;
           }
+          table.data-table table.meta-table td,
           .meta-table td {
-            padding: 3px 0;
+            border: none;
+            padding: 2px 0;
+            font-size: 9pt;
+            font-weight: bold;
           }
           table.data-table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 5px;
+            margin-top: 0;
+          }
+          table.data-table thead {
+            display: table-header-group;
+          }
+          table.data-table tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
           }
           table.data-table th {
             border: 1.5px solid #000;
-            padding: 6px 8px;
-            font-size: 8.5pt;
+            padding: 3.5px 5px;
+            font-size: 7pt;
             font-weight: bold;
             text-transform: uppercase;
             background-color: #fff;
           }
           table.data-table td {
             border: 1px solid #000;
-            padding: 5px 8px;
+            padding: 2.5px 5px;
+            font-size: 7pt;
           }
-          .footer-signs {
-            margin-top: 80px;
-            width: 100%;
-            display: flex;
-            justify-content: space-between;
-            font-size: 8.5pt;
-            font-weight: bold;
-          }
-          .sign-line {
-            border-top: 1px solid #000;
-            width: 120px;
-            text-align: center;
-            padding-top: 4px;
-          }
-          .page-num {
-            text-align: center;
-            margin-top: 15px;
-            font-size: 8pt;
+          table.data-table tr.zero-rate-row td {
+            background-color: #fee2e2;
+            color: #b91c1c;
+            -webkit-print-color-adjust: exact;
+            print-color-adjust: exact;
           }
         </style>
       </head>
       <body>
-        <div class="header">
-          <div class="company-name">${companyName}</div>
-          <div class="company-address">${companyAddress}</div>
-          <div>
-            <div class="sheet-title-box">SECTION PIECE RATE SHEET</div>
-          </div>
-        </div>
-
-        <table class="meta-table">
-          <tr>
-            <td style="text-align: left; width: 40%;">Section : ${sectionName}</td>
-            <td style="text-align: center; width: 30%;">Total Items : ${rateList.length}</td>
-            <td style="text-align: right; width: 30%;">Date : ${currentDateStr}</td>
-          </tr>
-        </table>
-
         <table class="data-table">
           <thead>
+            <tr class="repeat-header-row">
+              <th colSpan="5" style="border: none; padding: 0 0 6px 0; font-weight: normal; text-transform: none; text-align: left; background: #fff;">
+                <div class="header">
+                  <div class="company-name">${companyName}</div>
+                  <div class="company-address">${companyAddress}</div>
+                  <div>
+                    <div class="sheet-title-box">SECTION PIECE RATE SHEET</div>
+                  </div>
+                </div>
+
+                <table class="meta-table">
+                  <tr>
+                    <td style="text-align: left; width: 25%; white-space: nowrap; border: none;">Section : ${sectionName}</td>
+                    <td style="text-align: center; width: 50%; white-space: nowrap; border: none;">Month : ${monthStr} &nbsp;|&nbsp; Total : ${rateList.length}</td>
+                    <td style="text-align: right; width: 25%; white-space: nowrap; border: none;">Print Date : ${currentDateStr}</td>
+                  </tr>
+                </table>
+              </th>
+            </tr>
             <tr>
-              <th style="width: 8%; text-align: center;">SL</th>
-              <th style="width: 35%; text-align: left;">STYLE NO</th>
-              <th style="width: 42%; text-align: left;">PROCESS / TYPE</th>
-              <th style="width: 15%; text-align: right;">RATE (TK)</th>
+              <th style="width: 6%; text-align: center;">SL</th>
+              <th style="width: 16%; text-align: left;">BUYER</th>
+              <th style="width: 32%; text-align: left;">STYLE NO</th>
+              <th style="width: 34%; text-align: left;">PROCESS / TYPE</th>
+              <th style="width: 12%; text-align: right;">RATE (TK)</th>
             </tr>
           </thead>
           <tbody>
             ${rowsHtml.length > 0 ? rowsHtml : `
               <tr>
-                <td colSpan="4" style="text-align:center; padding: 20px; font-size: 9pt;">কোনো পিস রেট ডাটা পাওয়া যায়নি</td>
+                <td colSpan="5" style="text-align:center; padding: 20px; font-size: 9pt;">কোনো পিস রেট ডাটা পাওয়া যায়নি</td>
               </tr>
             `}
           </tbody>
         </table>
-
-        <div class="footer-signs">
-          <div class="sign-line">Prepared By</div>
-          <div class="sign-line">In-Charge</div>
-          <div class="sign-line">Manager</div>
-          <div class="sign-line">Authorized By</div>
-        </div>
-
-        <div class="page-num">Page 1 of 1</div>
       </body>
       </html>
     `;
@@ -1542,12 +1780,23 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
     });
 
     const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
+    await page.setContent(htmlContent, { waitUntil: 'domcontentloaded' });
 
     const uint8Pdf = await page.pdf({
       format: 'A4',
       printBackground: true,
-      margin: { top: '12mm', right: '10mm', bottom: '12mm', left: '10mm' }
+      displayHeaderFooter: true,
+      headerTemplate: '<div></div>',
+      footerTemplate: `
+        <div style="width: 100%; padding: 0 10mm 4mm 10mm; font-family: Arial, Helvetica, sans-serif; font-size: 8pt; color: #000; display: flex; justify-content: space-between; align-items: flex-end; box-sizing: border-box;">
+          <div style="border-top: 1px solid #000; width: 95px; text-align: center; padding-top: 3px;">Prepared By</div>
+          <div style="border-top: 1px solid #000; width: 95px; text-align: center; padding-top: 3px;">In-Charge</div>
+          <div>Page <span class="pageNumber"></span> of <span class="totalPages"></span></div>
+          <div style="border-top: 1px solid #000; width: 95px; text-align: center; padding-top: 3px;">Manager</div>
+          <div style="border-top: 1px solid #000; width: 95px; text-align: center; padding-top: 3px;">Authorized By</div>
+        </div>
+      `,
+      margin: { top: '12mm', right: '10mm', bottom: '22mm', left: '10mm' }
     });
 
     await browser.close();
@@ -1662,7 +1911,14 @@ exports.generateBuyerOrderPdf = async (req, res) => {
           table.data-table {
             width: 100%;
             border-collapse: collapse;
-            margin-top: 5px;
+            margin-top: 0;
+          }
+          table.data-table thead {
+            display: table-header-group;
+          }
+          table.data-table tr {
+            page-break-inside: avoid;
+            break-inside: avoid;
           }
           table.data-table th {
             border: 1.5px solid #000;

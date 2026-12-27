@@ -3,7 +3,7 @@ const { prisma } = require('../db');
 exports.getAll = async (req, res) => {
   try {
     const buyers = await prisma.buyer.findMany({
-      orderBy: { id: 'desc' }
+      orderBy: [{ name: 'asc' }, { id: 'asc' }]
     });
     res.json(buyers);
   } catch (err) {

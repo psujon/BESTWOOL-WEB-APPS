@@ -10,6 +10,7 @@ export default function Section({ token }) {
   // Form states
   const [name, setName] = useState('');
   const [code, setCode] = useState('');
+  const [uom, setUom] = useState('Pcs');
   const [departmentId, setDepartmentId] = useState('');
   const [status, setStatus] = useState('Active');
 
@@ -77,6 +78,7 @@ export default function Section({ token }) {
     const payload = {
       name: name.trim(),
       code: code.trim(),
+      uom,
       department_id: departmentId ? parseInt(departmentId) : null,
       status
     };
@@ -128,6 +130,7 @@ export default function Section({ token }) {
   const resetForm = () => {
     setName('');
     setCode('');
+    setUom('Pcs');
     setDepartmentId('');
     setStatus('Active');
   };
@@ -136,6 +139,7 @@ export default function Section({ token }) {
     setEditingId(sec.id);
     setName(sec.name || '');
     setCode(sec.code || '');
+    setUom(sec.uom || 'Pcs');
     setDepartmentId(sec.department_id ? String(sec.department_id) : '');
     setStatus(sec.status || 'Active');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -253,6 +257,23 @@ export default function Section({ token }) {
             </div>
 
             <div>
+              <label className="block text-sm font-medium text-slate-300 mb-1.5">
+                ইউনিট (ক্যালকুলেশন একক) <span className="text-red-400">*</span>
+              </label>
+              <select
+                className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors"
+                value={uom}
+                onChange={(e) => setUom(e.target.value)}
+                required
+              >
+                <option value="Pcs">Pcs (পিছ)</option>
+                <option value="Kg">Kg (কেজি)</option>
+                <option value="Lbs">Lbs (এলবিএস)</option>
+                <option value="Gram">Gram (গ্রাম)</option>
+              </select>
+            </div>
+
+            <div>
               <label className="block text-sm font-medium text-slate-300 mb-1.5">স্ট্যাটাস</label>
               <select
                 className="w-full bg-[#0b0f19]/50 border border-white/6 rounded-lg py-2 px-3 text-slate-100 text-sm focus:outline-none focus:border-sky-500 transition-colors"
@@ -364,6 +385,7 @@ export default function Section({ token }) {
                     <th className="py-3 px-4 text-slate-300 font-semibold">কোড</th>
                     <th className="py-3 px-4 text-slate-300 font-semibold">সেকশন এর নাম</th>
                     <th className="py-3 px-4 text-slate-300 font-semibold">ডিপার্টমেন্ট</th>
+                    <th className="py-3 px-4 text-slate-300 font-semibold text-center">ইউনিট</th>
                     <th className="py-3 px-4 text-slate-300 font-semibold text-center">অবস্থা</th>
                     <th className="py-3 px-4 text-slate-300 font-semibold text-center">অ্যাকশন</th>
                   </tr>
@@ -371,7 +393,7 @@ export default function Section({ token }) {
                 <tbody className="divide-y divide-white/6">
                   {filteredSections.length === 0 ? (
                     <tr>
-                      <td colSpan="6" className="text-center py-10 text-slate-500">
+                      <td colSpan="7" className="text-center py-10 text-slate-500">
                         {searchTerm || deptFilter !== 'ALL' 
                           ? 'ফিল্টার অনুযায়ী কোনো সেকশন রেকর্ড পাওয়া যায়নি' 
                           : 'কোন সেকশন রেকর্ড পাওয়া যায়নি'}
@@ -396,6 +418,11 @@ export default function Section({ token }) {
                           ) : (
                             <span className="text-slate-500 text-xs italic">কোন ডিপার্টমেন্ট নেই</span>
                           )}
+                        </td>
+                        <td className="py-3.5 px-4 text-center">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                            {sec.uom || 'Pcs'}
+                          </span>
                         </td>
                         <td className="py-3.5 px-4 text-center">{getStatusBadge(sec.status)}</td>
                         <td className="py-3.5 px-4">

@@ -18,7 +18,7 @@ exports.getAll = async (req, res) => {
 };
 
 exports.create = async (req, res) => {
-  const { name, code, status, department_id } = req.body;
+  const { name, code, uom, status, department_id } = req.body;
   const userId = req.user ? req.user.id : null;
 
   try {
@@ -26,6 +26,7 @@ exports.create = async (req, res) => {
       data: { 
         name, 
         code, 
+        uom: uom || 'Pcs',
         status: status || 'Active',
         department_id: department_id ? parseInt(department_id) : null,
         unit_id: null, // Global
@@ -46,7 +47,7 @@ exports.create = async (req, res) => {
 
 exports.update = async (req, res) => {
   const { id } = req.params;
-  const { name, code, status, department_id } = req.body;
+  const { name, code, uom, status, department_id } = req.body;
   const userId = req.user ? req.user.id : null;
   try {
     const section = await prisma.section.update({
@@ -54,6 +55,7 @@ exports.update = async (req, res) => {
       data: { 
         name, 
         code, 
+        uom: uom || 'Pcs',
         status,
         department_id: department_id ? parseInt(department_id) : null,
         unit_id: null, // Global

@@ -431,9 +431,9 @@ export default function SalaryProcess({ token }) {
         </div>
 
         {/* Filter Inputs Row */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3.5 mb-5">
-          {/* Unit */}
-          <div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mb-5">
+          {/* Unit (Spans 2 columns so full unit name is always completely visible) */}
+          <div className="sm:col-span-2">
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">
               ইউনিট (Unit) <span className="text-rose-400">*</span>
             </label>
@@ -450,7 +450,7 @@ export default function SalaryProcess({ token }) {
             >
               {units.map(u => (
                 <option key={u.id} value={String(u.id)} className="bg-[#131b2e]">
-                  {u.name} {u.code ? `(${u.code})` : ''}
+                  {u.name}
                 </option>
               ))}
             </select>
@@ -839,11 +839,10 @@ export default function SalaryProcess({ token }) {
                                   <button
                                     type="button"
                                     onClick={() => toggleWorkerDetails(rowKey)}
-                                    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                                      isExpanded
+                                    className={`flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${isExpanded
                                         ? 'bg-slate-700/80 border-slate-500/50 text-white'
                                         : 'bg-white/5 hover:bg-white/10 border-white/10 text-slate-200'
-                                    }`}
+                                      }`}
                                   >
                                     {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
                                     <span>বিবরণ</span>

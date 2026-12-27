@@ -1,10 +1,10 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { FileText, Filter, Users, ShoppingBag, Gauge, ExternalLink, DollarSign, RotateCcw, ChevronDown, X, BarChart3, Tag } from 'lucide-react';
+import { FileText, Filter, Users, ShoppingBag, Gauge, ExternalLink, DollarSign, RotateCcw, ChevronDown, X, BarChart3, Tag, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useUnit } from '../../context/UnitContext';
 
-// Type & Select (Searchable Combobox) for Card No
-function SearchableCardSelect({ employees, value, onChange }) {
+// Multi-Select Searchable Combobox for Card No
+function SearchableCardSelect({ employees, values, onChange }) {
   const [isOpen, setIsOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const wrapperRef = useRef(null);
@@ -19,7 +19,24 @@ function SearchableCardSelect({ employees, value, onChange }) {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const selectedEmp = employees.find(e => e.card_no === value);
+  const selectedSet = new Set(values);
+
+  const toggleCard = (cardNo) => {
+    if (selectedSet.has(cardNo)) {
+      onChange(values.filter(c => c !== cardNo));
+    } else {
+      onChange([...values, cardNo]);
+    }
+  };
+
+  const getDisplayText = () => {
+    if (values.length === 0) return '-- সকল কার্ড নং --';
+    if (values.length === 1) {
+      const emp = employees.find(e => e.card_no === values[0]);
+      return emp ? `${emp.card_no} - ${emp.name}` : values[0];
+    }
+    return `${values.length} টি কার্ড সিলেক্টেড (${values.slice(0, 2).join(', ')}${values.length > 2 ? '...' : ''})`;
+  };
 
   const filteredEmployees = employees.filter(emp => {
     const term = searchTerm.toLowerCase().trim();
@@ -36,8 +53,8 @@ function SearchableCardSelect({ employees, value, onChange }) {
         <input
           type="text"
           className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-xl py-2.5 pl-3 pr-8 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors"
-          placeholder="কার্ড নং সিলেক্ট করুন..."
-          value={isOpen ? searchTerm : (selectedEmp ? `${selectedEmp.card_no} - ${selectedEmp.name}` : (value === 'All' ? '-- সকল কার্ড নং --' : value))}
+          placeholder="কার্ড নং সার্চ ও সিলেক্ট করুন..."
+          value={isOpen ? searchTerm : getDisplayText()}
           onFocus={() => {
             setIsOpen(true);
             setSearchTerm('');
@@ -47,16 +64,17 @@ function SearchableCardSelect({ employees, value, onChange }) {
             setIsOpen(true);
           }}
         />
-        {value !== 'All' ? (
+        {values.length > 0 ? (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
-              onChange('All');
+              onChange([]);
               setSearchTerm('');
               setIsOpen(false);
             }}
-            className="absolute right-2 top-2.5 text-slate-400 hover:text-rose-400 p-0.5 rounded-full"
+            className="absolute right-2 top-2.5 text-slate-400 hover:text-rose-400 p-0.5 rounded-full cursor-pointer"
+            title="সব কার্ড ক্লিয়ার করুন"
           >
             <X size={14} />
           </button>
@@ -66,32 +84,36 @@ function SearchableCardSelect({ employees, value, onChange }) {
       </div>
 
       {isOpen && (
-        <div className="absolute z-50 left-0 right-0 mt-1.5 max-h-60 overflow-y-auto bg-[#0f172a] border border-white/10 rounded-xl shadow-2xl backdrop-blur-xl py-1 divide-y divide-white/5">
+        <div className="absolute z-50 left-0 right-0 mt-1.5 max-h-64 overflow-y-auto bg-[#0f172a] border border-white/10 rounded-xl shadow-2xl backdrop-blur-xl py-1 divide-y divide-white/5">
           <div
             onClick={() => {
-              onChange('All');
-              setIsOpen(false);
+              onChange([]);
               setSearchTerm('');
             }}
-            className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-300 transition-colors ${value === 'All' ? 'bg-sky-500/10 text-sky-400 font-bold' : 'text-slate-400'}`}
+            className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-300 transition-colors flex items-center justify-between ${values.length === 0 ? 'bg-sky-500/10 text-sky-400 font-bold' : 'text-slate-400'}`}
           >
-            -- সকল কার্ড নং --
+            <span>-- সকল কার্ড নং (ক্লিয়ার) --</span>
+            {values.length > 0 && <span className="text-[10px] text-rose-400">রিসেট ({values.length})</span>}
           </div>
           {filteredEmployees.length > 0 ? (
-            filteredEmployees.map(emp => (
-              <div
-                key={emp.id}
-                onClick={() => {
-                  onChange(emp.card_no);
-                  setIsOpen(false);
-                  setSearchTerm('');
-                }}
-                className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-200 transition-colors flex items-center justify-between ${value === emp.card_no ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-200'}`}
-              >
-                <span><strong className="text-sky-400">{emp.card_no}</strong> - {emp.name}</span>
-                <span className="text-[10px] text-slate-400">{emp.designation}</span>
-              </div>
-            ))
+            filteredEmployees.map(emp => {
+              const isSelected = selectedSet.has(emp.card_no);
+              return (
+                <div
+                  key={emp.id}
+                  onClick={() => toggleCard(emp.card_no)}
+                  className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-200 transition-colors flex items-center justify-between gap-2 ${isSelected ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-200'}`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${isSelected ? 'bg-sky-500 border-sky-500 text-white' : 'border-white/20 bg-white/5'}`}>
+                      {isSelected && <Check size={11} strokeWidth={3} />}
+                    </span>
+                    <span className="truncate"><strong className="text-sky-400">{emp.card_no}</strong> - {emp.name}</span>
+                  </div>
+                  <span className="text-[10px] text-slate-400 shrink-0">{emp.designation}</span>
+                </div>
+              );
+            })
           ) : (
             <div className="px-3 py-3 text-xs text-slate-500 text-center">
               কোনো কার্ড নং পাওয়া যায়নি
@@ -105,7 +127,9 @@ function SearchableCardSelect({ employees, value, onChange }) {
 
 export default function ReportPage({ token }) {
   const { selectedUnitId, selectedUnit } = useUnit();
+  const [departments, setDepartments] = useState([]);
   const [sections, setSections] = useState([]);
+  const [blocks, setBlocks] = useState([]);
   const [employees, setEmployees] = useState([]);
 
   const getFirstDayOfCurrentMonth = () => {
@@ -124,10 +148,47 @@ export default function ReportPage({ token }) {
   };
 
   // Global Filter States (Default: Start Date = 1st of running month, End Date = today)
+  const [selectedDepartment, setSelectedDepartment] = useState('All');
   const [selectedSection, setSelectedSection] = useState('All');
-  const [selectedCardNo, setSelectedCardNo] = useState('All');
+  const [selectedBlock, setSelectedBlock] = useState('All');
+  const [selectedCardNos, setSelectedCardNos] = useState([]);
   const [startDate, setStartDate] = useState(getFirstDayOfCurrentMonth);
   const [endDate, setEndDate] = useState(getTodayDate);
+
+  // Department-wise serialized sections
+  const filteredSections = selectedDepartment && selectedDepartment !== 'All'
+    ? sections
+        .filter(s => String(s.department_id) === String(selectedDepartment))
+        .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }))
+    : [];
+
+  // Section-wise serialized blocks
+  const filteredBlocks = (() => {
+    let list = blocks;
+    if (selectedSection && selectedSection !== 'All') {
+      list = blocks.filter(b => !b.section_id || String(b.section_id) === String(selectedSection));
+    }
+    return [...list].sort((a, b) =>
+      (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' })
+    );
+  })();
+
+  // Section-wise & Block-wise filtered employees for Card No dropdown
+  const filteredEmployees = (() => {
+    let list = employees;
+    if (selectedSection && selectedSection !== 'All') {
+      list = list.filter(e => String(e.section_id) === String(selectedSection));
+    } else if (selectedDepartment && selectedDepartment !== 'All') {
+      const allowedSecIds = new Set(filteredSections.map(s => String(s.id)));
+      list = list.filter(e => allowedSecIds.has(String(e.section_id)));
+    }
+    if (selectedBlock && selectedBlock !== 'All') {
+      list = list.filter(e => String(e.block_id) === String(selectedBlock));
+    }
+    return [...list].sort((a, b) =>
+      (a.card_no || '').localeCompare(b.card_no || '', undefined, { numeric: true, sensitivity: 'base' })
+    );
+  })();
 
   const fetchOptions = () => {
     const headers = { 
@@ -139,6 +200,14 @@ export default function ReportPage({ token }) {
       params.append('unit_id', selectedUnitId);
     }
     const qs = params.toString() ? `?${params.toString()}` : '';
+
+    // Fetch Departments
+    fetch(`http://localhost:5000/api/departments${qs}`, { headers })
+      .then(res => res.json())
+      .then(data => {
+        setDepartments(Array.isArray(data) ? data : []);
+      })
+      .catch(console.error);
 
     // Fetch Sections
     fetch(`http://localhost:5000/api/sections${qs}`, { headers })
@@ -155,18 +224,29 @@ export default function ReportPage({ token }) {
       })
       .catch(console.error);
 
+    // Fetch Blocks
+    fetch(`http://localhost:5000/api/blocks${qs}`, { headers })
+      .then(res => res.json())
+      .then(data => {
+        const blkList = Array.isArray(data) ? data : [];
+        setBlocks(blkList);
+        setSelectedBlock(prev => {
+          if (prev !== 'All' && !blkList.some(b => String(b.id) === String(prev))) {
+            return 'All';
+          }
+          return prev;
+        });
+      })
+      .catch(console.error);
+
     // Fetch Active Employees for Card No dropdown
     fetch(`http://localhost:5000/api/employees${qs}`, { headers })
       .then(res => res.json())
       .then(data => {
         const empList = Array.isArray(data) ? data : [];
         setEmployees(empList);
-        setSelectedCardNo(prev => {
-          if (prev !== 'All' && !empList.some(e => e.card_no === prev)) {
-            return 'All';
-          }
-          return prev;
-        });
+        const validCards = new Set(empList.map(e => e.card_no));
+        setSelectedCardNos(prev => prev.filter(c => validCards.has(c)));
       })
       .catch(console.error);
   };
@@ -182,8 +262,10 @@ export default function ReportPage({ token }) {
   }, [token, selectedUnitId]);
 
   const handleResetFilters = () => {
+    setSelectedDepartment('All');
     setSelectedSection('All');
-    setSelectedCardNo('All');
+    setSelectedBlock('All');
+    setSelectedCardNos([]);
     setStartDate(getFirstDayOfCurrentMonth());
     setEndDate(getTodayDate());
     toast.success('সকল ফিল্টার রিসেট করা হয়েছে!');
@@ -196,8 +278,10 @@ export default function ReportPage({ token }) {
     if (selectedUnitId && selectedUnitId !== 'ALL') {
       queryParams.append('unit_id', selectedUnitId);
     }
+    if (selectedDepartment !== 'All') queryParams.append('department_id', selectedDepartment);
     if (selectedSection !== 'All') queryParams.append('section_id', selectedSection);
-    if (selectedCardNo !== 'All') queryParams.append('search', selectedCardNo);
+    if (selectedBlock !== 'All') queryParams.append('block_id', selectedBlock);
+    if (selectedCardNos.length > 0) queryParams.append('search', selectedCardNos.join(','));
     if (startDate) queryParams.append('startDate', startDate);
     if (endDate) queryParams.append('endDate', endDate);
     return queryParams.toString();
@@ -214,8 +298,11 @@ export default function ReportPage({ token }) {
     if (selectedSection !== 'All') {
       params.append('section_id', selectedSection);
     }
-    if (selectedCardNo !== 'All') {
-      params.append('search', selectedCardNo);
+    if (selectedBlock !== 'All') {
+      params.append('block_id', selectedBlock);
+    }
+    if (selectedCardNos.length > 0) {
+      params.append('search', selectedCardNos.join(','));
     }
 
     const pdfUrl = `http://localhost:5000/api/reports/pdf/employee?${params.toString()}`;
@@ -315,29 +402,74 @@ export default function ReportPage({ token }) {
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-          {/* 1. Section Filter */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4 items-end">
+          {/* 1. Department Filter */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">ডিপার্টমেন্ট (Department)</label>
+            <select
+              className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-xl py-2.5 px-3 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors"
+              value={selectedDepartment}
+              onChange={(e) => {
+                setSelectedDepartment(e.target.value);
+                setSelectedSection('All');
+                setSelectedBlock('All');
+                setSelectedCardNos([]);
+              }}
+            >
+              <option value="All">-- ডিপার্টমেন্ট সিলেক্ট করুন --</option>
+              {departments.map(dept => (
+                <option key={dept.id} value={dept.id}>{dept.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* 2. Section Filter (Loaded by Department) */}
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">সেকশন (Section)</label>
             <select
-              className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-xl py-2.5 px-3 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors"
+              disabled={selectedDepartment === 'All'}
+              className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-xl py-2.5 px-3 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               value={selectedSection}
-              onChange={(e) => setSelectedSection(e.target.value)}
+              onChange={(e) => {
+                setSelectedSection(e.target.value);
+                setSelectedBlock('All');
+                setSelectedCardNos([]);
+              }}
             >
-              <option value="All">-- সকল সেকশন --</option>
-              {sections.map(sec => (
+              <option value="All">
+                {selectedDepartment === 'All' ? '-- প্রথমে ডিপার্টমেন্ট --' : '-- সকল সেকশন --'}
+              </option>
+              {filteredSections.map(sec => (
                 <option key={sec.id} value={sec.id}>{sec.name} ({sec.code})</option>
               ))}
             </select>
           </div>
 
-          {/* 2. Card No Filter with Type & Select (Searchable Autocomplete) */}
+          {/* 3. Block / Line Filter */}
+          <div>
+            <label className="block text-xs font-semibold text-slate-300 mb-1.5">ব্লক / লাইন নং (Block / Line)</label>
+            <select
+              className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-xl py-2.5 px-3 text-slate-100 text-xs focus:outline-none focus:border-sky-500 transition-colors"
+              value={selectedBlock}
+              onChange={(e) => {
+                setSelectedBlock(e.target.value);
+                setSelectedCardNos([]);
+              }}
+            >
+              <option value="All">-- সকল ব্লক / লাইন --</option>
+              {filteredBlocks.map(blk => (
+                <option key={blk.id} value={blk.id}>{blk.name}</option>
+              ))}
+            </select>
+          </div>
+
+          {/* 4. Card No Filter with Multi-Select Searchable Autocomplete */}
           <div>
             <label className="block text-xs font-semibold text-slate-300 mb-1.5">কার্ড নম্বর (Card No)</label>
             <SearchableCardSelect
-              employees={employees}
-              value={selectedCardNo}
-              onChange={setSelectedCardNo}
+              employees={filteredEmployees}
+              values={selectedCardNos}
+              onChange={setSelectedCardNos}
             />
           </div>
 
@@ -363,6 +495,42 @@ export default function ReportPage({ token }) {
             />
           </div>
         </div>
+
+        {/* Selected Card No Chips */}
+        {selectedCardNos.length > 0 && (
+          <div className="flex items-center flex-wrap gap-1.5 pt-2 border-t border-white/6">
+            <span className="text-[11px] font-semibold text-slate-400 mr-1">
+              সিলেক্টেড কার্ড ({selectedCardNos.length}):
+            </span>
+            {selectedCardNos.map(cardNo => {
+              const emp = employees.find(e => e.card_no === cardNo);
+              return (
+                <span
+                  key={cardNo}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium bg-sky-500/15 text-sky-300 border border-sky-500/25"
+                >
+                  <strong>{cardNo}</strong>
+                  {emp?.name && <span className="text-slate-300">- {emp.name}</span>}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedCardNos(prev => prev.filter(c => c !== cardNo))}
+                    className="text-slate-400 hover:text-rose-400 cursor-pointer"
+                    title="বাদ দিন"
+                  >
+                    <X size={12} />
+                  </button>
+                </span>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => setSelectedCardNos([])}
+              className="text-[11px] text-rose-400 hover:text-rose-300 font-semibold ml-1 cursor-pointer"
+            >
+              সব মুছুন
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Report Generator Buttons Grid Section */}

@@ -17,7 +17,7 @@ export default function Style({ token }) {
 
   // Table Filter States
   const [filterBuyer, setFilterBuyer] = useState('');
-  const [filterStatus, setFilterStatus] = useState('');
+  const [filterStatus, setFilterStatus] = useState('Active');
   const [searchQuery, setSearchQuery] = useState('');
 
   useEffect(() => {
@@ -31,7 +31,9 @@ export default function Style({ token }) {
     })
       .then(res => res.json())
       .then(data => {
-        setBuyers(Array.isArray(data) ? data : []);
+        const list = Array.isArray(data) ? data : [];
+        list.sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
+        setBuyers(list);
       })
       .catch(err => console.error('Error fetching buyers:', err));
   };
@@ -74,7 +76,7 @@ export default function Style({ token }) {
 
   const handleResetSearch = () => {
     setFilterBuyer('');
-    setFilterStatus('');
+    setFilterStatus('Active');
     setSearchQuery('');
     setStyles([]);
     setHasSearched(false);
@@ -352,10 +354,11 @@ export default function Style({ token }) {
                   className="bg-transparent text-slate-100 text-xs focus:outline-none cursor-pointer font-medium pr-5 appearance-none"
                   title="অবস্থা ফিল্টার করুন"
                 >
-                  <option value="" className="bg-[#131b2e] text-slate-300">সকল অবস্থা</option>
+                  <option value="Active" className="bg-[#131b2e] text-emerald-400">Active</option>
+                  <option value="Inactive" className="bg-[#131b2e] text-rose-400">Inactive</option>
                   <option value="Running" className="bg-[#131b2e] text-slate-100">Running</option>
-                  <option value="Active" className="bg-[#131b2e] text-slate-100">Active</option>
                   <option value="Closed" className="bg-[#131b2e] text-slate-100">Closed</option>
+                  <option value="" className="bg-[#131b2e] text-slate-300">সকল অবস্থা</option>
                 </select>
                 <ChevronDown size={12} className="text-slate-400 pointer-events-none absolute right-2 top-1/2 -translate-y-1/2" />
               </div>
@@ -405,14 +408,14 @@ export default function Style({ token }) {
             </div>
           ) : (
             <div className="border border-white/6 rounded-2xl overflow-hidden bg-[#18223c]/75 backdrop-blur-md overflow-x-auto shadow-xl">
-              <table className="w-full border-collapse text-left text-sm">
+              <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="bg-[#131b2e] border-b border-white/6">
-                    <th className="py-3 px-4 text-slate-300 font-semibold">ক্রমিক</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">স্টাইল নম্বর</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">বায়ার</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">অবস্থা</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold text-center">অ্যাকশন</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">ক্রমিক</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">স্টাইল নম্বর</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">বায়ার</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">অবস্থা</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold text-center">অ্যাকশন</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/6">
@@ -452,25 +455,25 @@ export default function Style({ token }) {
                   ) : (
                     styles.map((item, index) => (
                       <tr key={item.id} className="hover:bg-white/2 transition-colors">
-                        <td className="py-3.5 px-4 text-slate-400">{index + 1}</td>
-                        <td className="py-3.5 px-4"><strong className="text-sky-400">{item.style_no}</strong></td>
-                        <td className="py-3.5 px-4 text-slate-200">{item.buyer_name || '—'}</td>
-                        <td className="py-3.5 px-4">{getStatusBadge(item.status)}</td>
-                        <td className="py-3.5 px-4">
-                          <div className="flex gap-2 justify-center">
+                        <td className="py-1.5 px-3 text-slate-400">{index + 1}</td>
+                        <td className="py-1.5 px-3"><strong className="text-sky-400">{item.style_no}</strong></td>
+                        <td className="py-1.5 px-3 text-slate-200">{item.buyer_name || '—'}</td>
+                        <td className="py-1.5 px-3">{getStatusBadge(item.status)}</td>
+                        <td className="py-1.5 px-3">
+                          <div className="flex gap-1.5 justify-center">
                             <button
                               onClick={() => handleEdit(item)}
-                              className="inline-flex items-center justify-center w-8 h-8 border border-white/6 rounded-lg text-slate-300 hover:bg-white/5 transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center w-7 h-7 border border-white/6 rounded-lg text-slate-300 hover:bg-white/5 transition-colors cursor-pointer"
                               title="সম্পাদনা করুন"
                             >
-                              <Edit size={14} />
+                              <Edit size={13} />
                             </button>
                             <button
                               onClick={() => handleDelete(item.id)}
-                              className="inline-flex items-center justify-center w-8 h-8 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center w-7 h-7 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
                               title="ডিলিট করুন"
                             >
-                              <Trash2 size={14} />
+                              <Trash2 size={13} />
                             </button>
                           </div>
                         </td>

@@ -292,15 +292,15 @@ export default function Buyer({ token }) {
             <div className="text-slate-400 p-4">লোড হচ্ছে...</div>
           ) : (
             <div className="border border-white/6 rounded-2xl overflow-hidden bg-[#18223c]/75 backdrop-blur-md overflow-x-auto shadow-xl">
-              <table className="w-full border-collapse text-left text-sm">
+              <table className="w-full border-collapse text-left text-xs">
                 <thead>
                   <tr className="bg-[#131b2e] border-b border-white/6">
-                    <th className="py-3 px-4 text-slate-300 font-semibold">ক্রমিক</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">বায়ার নাম</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">দেশ</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">ইমেইল</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold">ফোন নম্বর</th>
-                    <th className="py-3 px-4 text-slate-300 font-semibold text-center">অ্যাকশন</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">ক্রমিক</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">বায়ার নাম</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">দেশ</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">ইমেইল</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold">ফোন নম্বর</th>
+                    <th className="py-2 px-3 text-slate-300 font-semibold text-center">অ্যাকশন</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/6">
@@ -322,26 +322,26 @@ export default function Buyer({ token }) {
                   ) : (
                     filteredBuyers.map((buyer, index) => (
                       <tr key={buyer.id} className="hover:bg-white/2 transition-colors">
-                        <td className="py-3.5 px-4 text-slate-400">{index + 1}</td>
-                        <td className="py-3.5 px-4"><strong className="text-sky-400">{buyer.name}</strong></td>
-                        <td className="py-3.5 px-4 text-slate-200">{buyer.country}</td>
-                        <td className="py-3.5 px-4 text-slate-300">{buyer.email || '—'}</td>
-                        <td className="py-3.5 px-4 text-slate-300">{buyer.phone || '—'}</td>
-                        <td className="py-3.5 px-4">
-                          <div className="flex gap-2 justify-center">
+                        <td className="py-1.5 px-3 text-slate-400">{index + 1}</td>
+                        <td className="py-1.5 px-3"><strong className="text-sky-400">{buyer.name}</strong></td>
+                        <td className="py-1.5 px-3 text-slate-200">{buyer.country}</td>
+                        <td className="py-1.5 px-3 text-slate-300">{buyer.email || '—'}</td>
+                        <td className="py-1.5 px-3 text-slate-300">{buyer.phone || '—'}</td>
+                        <td className="py-1.5 px-3">
+                          <div className="flex gap-1.5 justify-center">
                             <button
                               onClick={() => handleEdit(buyer)}
-                              className="inline-flex items-center justify-center w-8 h-8 border border-white/6 rounded-lg text-slate-300 hover:bg-white/5 transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center w-7 h-7 border border-white/6 rounded-lg text-slate-300 hover:bg-white/5 transition-colors cursor-pointer"
                               title="সম্পাদনা করুন"
                             >
-                              <Edit size={14} />
+                              <Edit size={13} />
                             </button>
                             <button
                               onClick={() => handleDelete(buyer.id)}
-                              className="inline-flex items-center justify-center w-8 h-8 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
+                              className="inline-flex items-center justify-center w-7 h-7 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
                               title="ডিলিট করুন"
                             >
-                              <Trash2 size={14} />
+                              <Trash2 size={13} />
                             </button>
                           </div>
                         </td>

@@ -82,6 +82,7 @@ exports.getAll = async (req, res) => {
       const orConditions = [
         { section: { name: { contains: q } } },
         { style: { style_no: { contains: q } } },
+        { style: { buyer: { name: { contains: q } } } },
         { process: { process_name: { contains: q } } }
       ];
       const parsedNum = parseFloat(q);
@@ -97,11 +98,17 @@ exports.getAll = async (req, res) => {
         ...(isPaginated ? { take: pageSize, skip } : {}),
         include: {
           section: { select: { name: true } },
-          style: { select: { style_no: true } },
+          style: { select: { style_no: true, buyer: { select: { name: true } } } },
           process: { select: { process_name: true } },
           color: { select: { color_name: true } }
         },
-        orderBy: { id: 'desc' }
+        orderBy: [
+          { section: { name: 'asc' } },
+          { style: { buyer: { name: 'asc' } } },
+          { style: { style_no: 'asc' } },
+          { process: { process_name: 'asc' } },
+          { id: 'desc' }
+        ]
       }),
       isPaginated ? prisma.pieceRate.count({ where }) : Promise.resolve(0)
     ]);
@@ -109,6 +116,7 @@ exports.getAll = async (req, res) => {
     const result = list.map(pr => ({
       ...pr,
       section_name: pr.section?.name || null,
+      buyer_name: pr.style?.buyer?.name || null,
       style_no: pr.style?.style_no || null,
       process_name: pr.process?.process_name || null,
       color_name: pr.color?.color_name || null,
@@ -266,6 +274,52 @@ exports.delete = async (req, res) => {
     });
     res.json({ message: 'Piece rate deleted successfully' });
   } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+};
+
+exports.bulkUpdateRates = async (req, res) => {
+  try {
+    const { items } = req.body;
+    const userId = req.user ? req.user.id : null;
+
+    if (!Array.isArray(items) || items.length === 0) {
+      return res.status(400).json({ message: 'আপডেট করার জন্য কমপক্ষে একটি রেট প্রদান করুন!' });
+    }
+
+    const validUpdates = [];
+    for (const item of items) {
+      const id = parseInt(item.id, 10);
+      const rateNum = parseFloat(item.rate);
+      if (!isNaN(id) && !isNaN(rateNum) && rateNum >= 0) {
+        validUpdates.push({ id, rate: rateNum });
+      }
+    }
+
+    if (validUpdates.length === 0) {
+      return res.status(400).json({ message: 'কোনো বৈধ রেট পাওয়া যায়নি!' });
+    }
+
+    const now = new Date();
+    await prisma.$transaction(
+      validUpdates.map(u =>
+        prisma.pieceRate.update({
+          where: { id: u.id },
+          data: {
+            rate: u.rate,
+            processed_by: userId,
+            processed_date: now
+          }
+        })
+      )
+    );
+
+    res.json({
+      message: `${validUpdates.length} টি পিস রেট সফলভাবে সংরক্ষণ করা হয়েছে!`,
+      updatedCount: validUpdates.length
+    });
+  } catch (err) {
+    console.error('Error in bulkUpdateRates:', err);
     res.status(500).json({ message: err.message });
   }
 };
