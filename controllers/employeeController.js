@@ -2,7 +2,7 @@ const { prisma } = require('../db');
 
 exports.getAllActive = async (req, res) => {
   try {
-    const { unit_id, department_id, section_id, block_id, block_name, status, search, limit } = req.query;
+    const { unit_id, department_id, section_id, block_id, block_name, status, search, limit, minimal } = req.query;
     const where = {};
     if (status && status.trim() !== '') {
       if (status.trim().toLowerCase() !== 'all') {
@@ -54,6 +54,23 @@ exports.getAllActive = async (req, res) => {
     }
 
     const takeLimit = limit ? parseInt(limit) : undefined;
+
+    if (minimal === '1' || minimal === 'true') {
+      const minimalList = await prisma.employee.findMany({
+        where,
+        ...(takeLimit ? { take: takeLimit } : {}),
+        select: {
+          id: true,
+          card_no: true,
+          name: true,
+          designation: true,
+          section_id: true,
+          block_id: true
+        },
+        orderBy: { card_no: 'asc' }
+      });
+      return res.json(minimalList);
+    }
 
     const list = await prisma.employee.findMany({
       where,

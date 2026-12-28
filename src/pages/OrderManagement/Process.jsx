@@ -179,7 +179,7 @@ export default function Process({ token }) {
   }, [token]);
 
   const fetchDepartments = () => {
-    fetch('http://localhost:5000/api/departments', {
+    fetch('/api/departments', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -188,7 +188,7 @@ export default function Process({ token }) {
   };
 
   const fetchSections = () => {
-    fetch('http://localhost:5000/api/sections', {
+    fetch('/api/sections', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -197,7 +197,7 @@ export default function Process({ token }) {
   };
 
   const fetchBuyers = () => {
-    fetch('http://localhost:5000/api/buyers', {
+    fetch('/api/buyers', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -206,7 +206,7 @@ export default function Process({ token }) {
   };
 
   const fetchStyles = () => {
-    fetch('http://localhost:5000/api/styles?status=Active', {
+    fetch('/api/styles?status=Active', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -238,7 +238,7 @@ export default function Process({ token }) {
     if (searchVal && searchVal.trim() !== '') params.append('search', searchVal.trim());
 
     const qs = params.toString();
-    const url = `http://localhost:5000/api/processes${qs ? `?${qs}` : ''}`;
+    const url = `/api/processes${qs ? `?${qs}` : ''}`;
 
     fetch(url, {
       headers: { 'Authorization': `Bearer ${token}` }
@@ -301,7 +301,7 @@ export default function Process({ token }) {
 
     try {
       if (editingId !== null) {
-        const res = await fetch(`http://localhost:5000/api/processes/${editingId}`, {
+        const res = await fetch(`/api/processes/${editingId}`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -315,7 +315,7 @@ export default function Process({ token }) {
         toast.success('প্রসেস সফলভাবে আপডেট করা হয়েছে!');
         setEditingId(null);
       } else {
-        const res = await fetch('http://localhost:5000/api/processes', {
+        const res = await fetch('/api/processes', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -374,7 +374,7 @@ export default function Process({ token }) {
 
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি এই প্রসেসটি ডিলিট করতে চান?')) {
-      fetch(`http://localhost:5000/api/processes/${id}`, {
+      fetch(`/api/processes/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })

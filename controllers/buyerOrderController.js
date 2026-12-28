@@ -22,17 +22,7 @@ exports.getAll = async (req, res) => {
     }
 
     if (req.unitId) {
-      const unitCondition = {
-        OR: [
-          { unit_id: req.unitId },
-          { section: { unit_id: req.unitId } }
-        ]
-      };
-      if (where.OR) {
-        where.AND = [unitCondition];
-      } else {
-        where.OR = unitCondition.OR;
-      }
+      where.unit_id = req.unitId;
     }
 
     const takeLimit = limit ? parseInt(limit) : undefined;

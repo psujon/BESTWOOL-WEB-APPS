@@ -4,6 +4,7 @@ import Login from './components/Login';
 import DashboardLayout from './components/DashboardLayout';
 import { UnitProvider } from './context/UnitContext';
 import { Toaster } from 'react-hot-toast';
+import { clearLookupCache } from './utils/lookupCache';
 
 
 // Lazy-loaded dashboard subpages (route-level code splitting)
@@ -64,7 +65,7 @@ export default function App() {
   // Validate session on app launch
   useEffect(() => {
     if (token) {
-      fetch('http://localhost:5000/api/auth/me', {
+      fetch('/api/auth/me', {
         headers: { 'Authorization': `Bearer ${token}` }
       })
         .then(res => {
@@ -100,6 +101,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    clearLookupCache();
     setToken('');
     setUser(null);
     setPermissions(null);

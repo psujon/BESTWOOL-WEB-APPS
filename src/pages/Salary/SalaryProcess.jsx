@@ -118,17 +118,17 @@ export default function SalaryProcess({ token }) {
     if (!token || !unitId) return;
     const headers = getHeaders(unitId);
 
-    fetch('http://localhost:5000/api/departments', { headers })
+    fetch('/api/departments', { headers })
       .then(res => res.json())
       .then(data => setDepartments(Array.isArray(data) ? data : []))
       .catch(err => console.error('Error loading departments:', err));
 
-    fetch('http://localhost:5000/api/sections', { headers })
+    fetch('/api/sections', { headers })
       .then(res => res.json())
       .then(data => setSections(Array.isArray(data) ? data : []))
       .catch(err => console.error('Error loading sections:', err));
 
-    fetch('http://localhost:5000/api/blocks', { headers })
+    fetch('/api/blocks', { headers })
       .then(res => res.json())
       .then(data => setBlocks(Array.isArray(data) ? data : []))
       .catch(err => console.error('Error loading blocks:', err));
@@ -138,7 +138,7 @@ export default function SalaryProcess({ token }) {
 
   const fetchBatches = (overrideUnitId) => {
     setLoadingBatches(true);
-    fetch('http://localhost:5000/api/salary/batches', { headers: getHeaders(overrideUnitId) })
+    fetch('/api/salary/batches', { headers: getHeaders(overrideUnitId) })
       .then(res => res.json())
       .then(data => {
         setBatches(Array.isArray(data) ? data : []);
@@ -179,7 +179,7 @@ export default function SalaryProcess({ token }) {
 
     setPreviewing(true);
     try {
-      const res = await fetch('http://localhost:5000/api/salary/preview', {
+      const res = await fetch('/api/salary/preview', {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify({
@@ -222,7 +222,7 @@ export default function SalaryProcess({ token }) {
 
     setProcessing(true);
     try {
-      const res = await fetch('http://localhost:5000/api/salary/process', {
+      const res = await fetch('/api/salary/process', {
         method: 'POST',
         headers: getHeaders(),
         body: JSON.stringify({
@@ -267,7 +267,7 @@ export default function SalaryProcess({ token }) {
   const handleViewBatch = async (batchId) => {
     setLoadingSheet(true);
     try {
-      const res = await fetch(`http://localhost:5000/api/salary/batches/${batchId}`, {
+      const res = await fetch(`/api/salary/batches/${batchId}`, {
         headers: getHeaders()
       });
       const data = await res.json();
@@ -288,7 +288,7 @@ export default function SalaryProcess({ token }) {
   const handleDeleteBatch = async (batchId) => {
     if (!window.confirm(`আপনি কি নিশ্চিতভাবে স্যালারী ব্যাচ #${batchId} মুছে ফেলতে চান?`)) return;
     try {
-      const res = await fetch(`http://localhost:5000/api/salary/batches/${batchId}`, {
+      const res = await fetch(`/api/salary/batches/${batchId}`, {
         method: 'DELETE',
         headers: getHeaders()
       });
@@ -309,7 +309,7 @@ export default function SalaryProcess({ token }) {
   const handleBatchPdf = (batchId) => {
     const unitQuery = unitId && unitId !== 'ALL' ? `&unit_id=${unitId}` : '';
     window.open(
-      `http://localhost:5000/api/salary/batches/${batchId}/pdf?token=${encodeURIComponent(token)}${unitQuery}`,
+      `/api/salary/batches/${batchId}/pdf?token=${encodeURIComponent(token)}${unitQuery}`,
       '_blank'
     );
   };
@@ -317,7 +317,7 @@ export default function SalaryProcess({ token }) {
   // Download Batch Production Summary Excel (.xlsx)
   const handleBatchExcel = (batchId) => {
     const unitQuery = unitId && unitId !== 'ALL' ? `&unit_id=${unitId}` : '';
-    const url = `http://localhost:5000/api/salary/batches/${batchId}/excel?token=${encodeURIComponent(token)}${unitQuery}`;
+    const url = `/api/salary/batches/${batchId}/excel?token=${encodeURIComponent(token)}${unitQuery}`;
     window.open(url, '_blank');
     toast.success('এক্সেল (Production Summary) ডাউনলোড শুরু হয়েছে!');
   };
@@ -327,7 +327,7 @@ export default function SalaryProcess({ token }) {
     const unitQuery = unitId && unitId !== 'ALL' ? `&unit_id=${unitId}` : '';
     const dateQuery = startDate && endDate ? `&start_date=${startDate}&end_date=${endDate}` : '';
     window.open(
-      `http://localhost:5000/api/salary/summary-pdf?token=${encodeURIComponent(token)}${dateQuery}${unitQuery}`,
+      `/api/salary/summary-pdf?token=${encodeURIComponent(token)}${dateQuery}${unitQuery}`,
       '_blank'
     );
   };
@@ -361,7 +361,7 @@ export default function SalaryProcess({ token }) {
 
     setSavingBonus(true);
     try {
-      const res = await fetch(`http://localhost:5000/api/salary/items/${editModalItem.id}`, {
+      const res = await fetch(`/api/salary/items/${editModalItem.id}`, {
         method: 'PUT',
         headers: getHeaders(),
         body: JSON.stringify({

@@ -19,7 +19,7 @@ export function UnitProvider({ children, token, user }) {
   const fetchUnits = useCallback(() => {
     if (!token) return;
     setLoadingUnits(true);
-    fetch('http://localhost:5000/api/units', {
+    fetch('/api/units', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -65,11 +65,8 @@ export function UnitProvider({ children, token, user }) {
     setSelectedUnitIdState(validId);
     localStorage.setItem('bw_selected_unit', validId);
 
-    // Increment refresh key to trigger auto-reload across all views
+    // Increment refresh key so DashboardLayout remounts the active route cleanly once
     setUnitRefreshKey(prev => prev + 1);
-
-    // Dispatch global event for non-react or outside listeners
-    window.dispatchEvent(new CustomEvent('unit-changed', { detail: validId }));
 
     // Show toast feedback
     if (validId === 'ALL') {

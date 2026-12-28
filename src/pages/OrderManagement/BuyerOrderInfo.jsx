@@ -139,7 +139,7 @@ export default function BuyerOrderInfo({ token }) {
   }, [token]);
 
   const fetchBuyers = () => {
-    fetch('http://localhost:5000/api/buyers', {
+    fetch('/api/buyers', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -148,7 +148,7 @@ export default function BuyerOrderInfo({ token }) {
   };
 
   const fetchStyles = () => {
-    fetch('http://localhost:5000/api/styles?status=Active', {
+    fetch('/api/styles?status=Active', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -168,7 +168,7 @@ export default function BuyerOrderInfo({ token }) {
     if (searchVal && searchVal.trim() !== '') params.append('search', searchVal.trim());
 
     const qs = params.toString();
-    const url = `http://localhost:5000/api/buyer-orders${qs ? `?${qs}` : ''}`;
+    const url = `/api/buyer-orders${qs ? `?${qs}` : ''}`;
 
     fetch(url, {
       headers: { 'Authorization': `Bearer ${token}` }
@@ -233,7 +233,7 @@ export default function BuyerOrderInfo({ token }) {
     };
 
     if (editingId !== null) {
-      fetch(`http://localhost:5000/api/buyer-orders/${editingId}`, {
+      fetch(`/api/buyer-orders/${editingId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -258,7 +258,7 @@ export default function BuyerOrderInfo({ token }) {
           toast.error(err.message);
         });
     } else {
-      fetch('http://localhost:5000/api/buyer-orders', {
+      fetch('/api/buyer-orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -301,7 +301,7 @@ export default function BuyerOrderInfo({ token }) {
   const handleDelete = (id) => {
     if (!window.confirm('আপনি কি নিশ্চিত যে এই বায়ার অর্ডার রেকর্ডটি মুছে ফেলতে চান?')) return;
 
-    fetch(`http://localhost:5000/api/buyer-orders/${id}`, {
+    fetch(`/api/buyer-orders/${id}`, {
       method: 'DELETE',
       headers: { 'Authorization': `Bearer ${token}` }
     })
@@ -348,7 +348,7 @@ export default function BuyerOrderInfo({ token }) {
       return;
     }
 
-    fetch('http://localhost:5000/api/approvals/order-increase', {
+    fetch('/api/approvals/order-increase', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -392,7 +392,7 @@ export default function BuyerOrderInfo({ token }) {
       return;
     }
 
-    fetch('http://localhost:5000/api/approvals/rewinding', {
+    fetch('/api/approvals/rewinding', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

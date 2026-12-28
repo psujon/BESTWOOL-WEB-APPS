@@ -15,16 +15,11 @@ export default function Department({ token }) {
 
   useEffect(() => {
     fetchDepartments();
-
-    // Re-fetch on global unit change event
-    const handleUnitChange = () => fetchDepartments();
-    window.addEventListener('unit-changed', handleUnitChange);
-    return () => window.removeEventListener('unit-changed', handleUnitChange);
   }, [token]);
 
   const fetchDepartments = () => {
     setLoading(true);
-    fetch('http://localhost:5000/api/departments', {
+    fetch('/api/departments', {
       headers: { 
         'Authorization': `Bearer ${token}`,
         'Cache-Control': 'no-cache'
@@ -56,7 +51,7 @@ export default function Department({ token }) {
     };
 
     if (editingId !== null) {
-      fetch(`http://localhost:5000/api/departments/${editingId}`, {
+      fetch(`/api/departments/${editingId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -77,7 +72,7 @@ export default function Department({ token }) {
         })
         .catch(err => toast.error(err.message));
     } else {
-      fetch('http://localhost:5000/api/departments', {
+      fetch('/api/departments', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -120,7 +115,7 @@ export default function Department({ token }) {
 
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি নিশ্চিতভাবে এই ডিপার্টমেন্টটি মুছে ফেলতে চান?')) {
-      fetch(`http://localhost:5000/api/departments/${id}`, {
+      fetch(`/api/departments/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })

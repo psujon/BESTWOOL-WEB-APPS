@@ -91,20 +91,13 @@ exports.create = async (req, res) => {
       bId = styleRecord.buyer_id;
     }
 
-    // Check for duplicate process entry
-    const existingList = await prisma.process.findMany({
-      where: {
-        section_id: sId,
-        buyer_id: bId,
-        style_id: stId
-      }
+    // Check for duplicate process entry (indexed findFirst)
+    const duplicate = await prisma.process.findFirst({
+      where: { section_id: sId, buyer_id: bId, style_id: stId, process_name: pName },
+      select: { id: true }
     });
 
-    const isDuplicate = existingList.some(
-      p => p.process_name && p.process_name.trim().toLowerCase() === pName.toLowerCase()
-    );
-
-    if (isDuplicate) {
+    if (duplicate) {
       return res.status(400).json({ 
         message: 'ডুপ্লিকেট এন্ট্রি সম্ভব নয়! এই সেকশন, বায়ার, স্টাইল এবং প্রসেস নাম দিয়ে ইতোমধ্যে একটি রেকর্ড রয়েছে।' 
       });
@@ -151,21 +144,13 @@ exports.update = async (req, res) => {
       bId = styleRecord.buyer_id;
     }
 
-    // Check for duplicate process entry excluding current record
-    const existingList = await prisma.process.findMany({
-      where: {
-        section_id: sId,
-        buyer_id: bId,
-        style_id: stId,
-        NOT: { id: procId }
-      }
+    // Check for duplicate process entry excluding current record (indexed findFirst)
+    const duplicate = await prisma.process.findFirst({
+      where: { section_id: sId, buyer_id: bId, style_id: stId, process_name: pName, NOT: { id: procId } },
+      select: { id: true }
     });
 
-    const isDuplicate = existingList.some(
-      p => p.process_name && p.process_name.trim().toLowerCase() === pName.toLowerCase()
-    );
-
-    if (isDuplicate) {
+    if (duplicate) {
       return res.status(400).json({ 
         message: 'ডুপ্লিকেট এন্ট্রি সম্ভব নয়! এই সেকশন, বায়ার, স্টাইল এবং প্রসেস নাম দিয়ে ইতোমধ্যে একটি রেকর্ড রয়েছে।' 
       });

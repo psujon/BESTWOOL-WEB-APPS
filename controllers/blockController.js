@@ -4,10 +4,7 @@ exports.getAll = async (req, res) => {
   try {
     const where = {};
     if (req.unitId) {
-      where.OR = [
-        { unit_id: req.unitId },
-        { section: { unit_id: req.unitId } }
-      ];
+      where.unit_id = req.unitId;
     }
     const blocks = await prisma.block.findMany({
       where,

@@ -27,7 +27,7 @@ export default function Unit({ token }) {
 
   const fetchUnits = () => {
     setLoading(true);
-    fetch('http://localhost:5000/api/units', {
+    fetch('/api/units', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -43,7 +43,7 @@ export default function Unit({ token }) {
   };
 
   const fetchCompanies = () => {
-    fetch('http://localhost:5000/api/company/all', {
+    fetch('/api/company/all', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -80,7 +80,7 @@ export default function Unit({ token }) {
 
     if (editingId !== null) {
       // Update existing unit
-      fetch(`http://localhost:5000/api/units/${editingId}`, {
+      fetch(`/api/units/${editingId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -103,7 +103,7 @@ export default function Unit({ token }) {
         .finally(() => setSubmitting(false));
     } else {
       // Create new unit
-      fetch('http://localhost:5000/api/units', {
+      fetch('/api/units', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -157,7 +157,7 @@ export default function Unit({ token }) {
 
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি এই ইউনিটটি মুছে ফেলতে চান?')) {
-      fetch(`http://localhost:5000/api/units/${id}`, {
+      fetch(`/api/units/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })

@@ -242,10 +242,10 @@ export default function ProductionShow({ token }) {
   const fetchDropdownOptions = () => {
     const headers = { 'Authorization': `Bearer ${token}` };
     Promise.all([
-      fetch('http://localhost:5000/api/departments', { headers }).then(r => r.json()),
-      fetch('http://localhost:5000/api/sections', { headers }).then(r => r.json()),
-      fetch('http://localhost:5000/api/blocks', { headers }).then(r => r.json()),
-      fetch('http://localhost:5000/api/styles?status=Active', { headers }).then(r => r.json())
+      fetch('/api/departments', { headers }).then(r => r.json()),
+      fetch('/api/sections', { headers }).then(r => r.json()),
+      fetch('/api/blocks', { headers }).then(r => r.json()),
+      fetch('/api/styles?status=Active', { headers }).then(r => r.json())
     ])
       .then(([deptData, secData, blkData, stData]) => {
         setDepartments(Array.isArray(deptData) ? deptData : []);
@@ -282,7 +282,7 @@ export default function ProductionShow({ token }) {
     if (fromD) params.append('from_date', fromD);
     if (toD) params.append('to_date', toD);
 
-    const url = `http://localhost:5000/api/production?${params.toString()}`;
+    const url = `/api/production?${params.toString()}`;
     const headers = { 'Authorization': `Bearer ${token}` };
     if (selectedUnitId && selectedUnitId !== 'ALL') {
       headers['x-unit-id'] = selectedUnitId;
@@ -395,7 +395,7 @@ export default function ProductionShow({ token }) {
 
     setSavingEdit(true);
 
-    fetch(`http://localhost:5000/api/production/${id}`, {
+    fetch(`/api/production/${id}`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -423,7 +423,7 @@ export default function ProductionShow({ token }) {
   // Delete Record
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি এই প্রোডাকশন রেকর্ডটি ডিলিট করতে চান?')) {
-      fetch(`http://localhost:5000/api/production/${id}`, {
+      fetch(`/api/production/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })
@@ -456,7 +456,7 @@ export default function ProductionShow({ token }) {
       setProcesses([]);
       return;
     }
-    fetch(`http://localhost:5000/api/processes?section_id=${selectedSecObj.id}&style_id=${selectedStObj.id}&status=Active&active_style_only=true`, {
+    fetch(`/api/processes?section_id=${selectedSecObj.id}&style_id=${selectedStObj.id}&status=Active&active_style_only=true`, {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(r => r.json())

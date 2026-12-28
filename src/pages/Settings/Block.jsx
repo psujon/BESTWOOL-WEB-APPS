@@ -19,7 +19,7 @@ export default function Block({ token }) {
 
   const fetchBlocks = () => {
     setLoading(true);
-    fetch('http://localhost:5000/api/blocks', {
+    fetch('/api/blocks', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -48,7 +48,7 @@ export default function Block({ token }) {
     };
 
     if (editingId !== null) {
-      fetch(`http://localhost:5000/api/blocks/${editingId}`, {
+      fetch(`/api/blocks/${editingId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -69,7 +69,7 @@ export default function Block({ token }) {
         })
         .catch(err => toast.error(err.message));
     } else {
-      fetch('http://localhost:5000/api/blocks', {
+      fetch('/api/blocks', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -111,7 +111,7 @@ export default function Block({ token }) {
 
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি এই ব্লক/লাইন রেকর্ডটি ডিলিট করতে চান?')) {
-      fetch(`http://localhost:5000/api/blocks/${id}`, {
+      fetch(`/api/blocks/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })

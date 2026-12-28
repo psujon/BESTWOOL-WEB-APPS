@@ -384,33 +384,60 @@ exports.bulkProcessProductionRates = async (req, res) => {
       });
     }
 
-    let createdCount = 0;
-    let updatedCount = 0;
+    // 2. Single pre-fetch of all existing & prior piece rates for this section + matched styles
+    const secIdInt = parseInt(section_id, 10);
+    const uniqueStyleIds = [...new Set(combos.map(c => c.style_id))];
+    const targetDateStr = start_date.slice(0, 10);
+    const targetDayEnd = new Date(targetDateStr + 'T23:59:59.999Z');
+
+    const existingRates = await prisma.pieceRate.findMany({
+      where: {
+        section_id: secIdInt,
+        style_id: { in: uniqueStyleIds },
+        effective_date: { lte: targetDayEnd }
+      },
+      select: {
+        id: true,
+        style_id: true,
+        process_id: true,
+        rate: true,
+        effective_date: true
+      },
+      orderBy: [
+        { effective_date: 'desc' },
+        { id: 'desc' }
+      ]
+    });
+
+    // Index prior rates (< startDate) and exact target-date rates (=== targetDateStr) in O(1) Maps
+    const priorRateMap = new Map();
+    const existingTargetMap = new Map();
+
+    for (const pr of existingRates) {
+      const key = `${pr.style_id}-${pr.process_id}`;
+      const prDateStr = pr.effective_date ? new Date(pr.effective_date).toISOString().slice(0, 10) : '';
+
+      if (prDateStr === targetDateStr) {
+        if (!existingTargetMap.has(key)) {
+          existingTargetMap.set(key, pr);
+        }
+      } else if (pr.effective_date < startDate) {
+        if (!priorRateMap.has(key)) {
+          priorRateMap.set(key, pr.rate !== null && pr.rate !== undefined ? parseFloat(pr.rate) : 0);
+        }
+      }
+    }
+
+    const now = new Date();
+    const toCreate = [];
+    const toUpdate = [];
     let existingCount = 0;
     let copiedFromPrevCount = 0;
     let zeroRateCount = 0;
 
     for (const combo of combos) {
-      // Find previous month/period rate (effective_date < startDate)
-      const priorRate = await prisma.pieceRate.findFirst({
-        where: {
-          section_id: combo.section_id,
-          style_id: combo.style_id,
-          process_id: combo.process_id,
-          effective_date: {
-            lt: startDate
-          }
-        },
-        orderBy: [
-          { effective_date: 'desc' },
-          { id: 'desc' }
-        ]
-      });
-
-      let rateValue = 0;
-      if (priorRate && priorRate.rate !== null && priorRate.rate !== undefined) {
-        rateValue = parseFloat(priorRate.rate);
-      }
+      const key = `${combo.style_id}-${combo.process_id}`;
+      const rateValue = priorRateMap.has(key) ? priorRateMap.get(key) : 0;
 
       if (rateValue > 0) {
         copiedFromPrevCount++;
@@ -418,45 +445,54 @@ exports.bulkProcessProductionRates = async (req, res) => {
         zeroRateCount++;
       }
 
-      // Check if a piece rate already exists on the exact target effective date
-      const existingRecord = await prisma.pieceRate.findFirst({
-        where: {
+      const existingRecord = existingTargetMap.get(key);
+      if (!existingRecord) {
+        toCreate.push({
           section_id: combo.section_id,
           style_id: combo.style_id,
           process_id: combo.process_id,
-          effective_date: targetEffectiveDate
+          rate: rateValue,
+          effective_date: targetEffectiveDate,
+          processed_by: userId,
+          processed_date: now
+        });
+      } else if (parseFloat(existingRecord.rate) === 0 && rateValue > 0) {
+        toUpdate.push({ id: existingRecord.id, rate: rateValue });
+      } else {
+        existingCount++;
+      }
+    }
+
+    // 3. Batch write all creates & updates inside a single transaction
+    let createdCount = 0;
+    let updatedCount = 0;
+
+    if (toCreate.length > 0 || toUpdate.length > 0) {
+      await prisma.$transaction(async (tx) => {
+        if (toCreate.length > 0) {
+          const resCreate = await tx.pieceRate.createMany({ data: toCreate });
+          createdCount = resCreate.count;
+        }
+        if (toUpdate.length > 0) {
+          const CHUNK = 50;
+          for (let i = 0; i < toUpdate.length; i += CHUNK) {
+            const slice = toUpdate.slice(i, i + CHUNK);
+            await Promise.all(
+              slice.map(u =>
+                tx.pieceRate.update({
+                  where: { id: u.id },
+                  data: {
+                    rate: u.rate,
+                    processed_by: userId,
+                    processed_date: now
+                  }
+                })
+              )
+            );
+          }
+          updatedCount = toUpdate.length;
         }
       });
-
-      if (!existingRecord) {
-        await prisma.pieceRate.create({
-          data: {
-            section_id: combo.section_id,
-            style_id: combo.style_id,
-            process_id: combo.process_id,
-            rate: rateValue,
-            effective_date: targetEffectiveDate,
-            processed_by: userId,
-            processed_date: new Date()
-          }
-        });
-        createdCount++;
-      } else {
-        // If existing record has rate 0 and we found a previous positive rate, update it
-        if (parseFloat(existingRecord.rate) === 0 && rateValue > 0) {
-          await prisma.pieceRate.update({
-            where: { id: existingRecord.id },
-            data: {
-              rate: rateValue,
-              processed_by: userId,
-              processed_date: new Date()
-            }
-          });
-          updatedCount++;
-        } else {
-          existingCount++;
-        }
-      }
     }
 
     res.json({

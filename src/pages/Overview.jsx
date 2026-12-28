@@ -13,46 +13,46 @@ import {
   Filter, 
   Loader2 
 } from 'lucide-react';
+import { useUnit } from '../context/UnitContext';
 
 const barColors = ['bg-sky-500', 'bg-emerald-500', 'bg-violet-500', 'bg-amber-500', 'bg-rose-500'];
 
 export default function Overview({ token }) {
+  const { selectedUnitId } = useUnit();
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [chartLoading, setChartLoading] = useState(false);
   const [chartRange, setChartRange] = useState('last_6');
-  const [selectedUnit, setSelectedUnit] = useState(localStorage.getItem('bw_selected_unit') || 'ALL');
 
-  // Listen to unit switch events
+  // Fetch stats whenever token, chartRange, or selectedUnitId changes (with AbortController cleanup)
   useEffect(() => {
-    const handleUnitChange = (e) => {
-      setSelectedUnit(e.detail || localStorage.getItem('bw_selected_unit') || 'ALL');
-    };
-    window.addEventListener('unit-changed', handleUnitChange);
-    return () => window.removeEventListener('unit-changed', handleUnitChange);
-  }, []);
-
-  // Fetch stats whenever token, chartRange, or selectedUnit changes
-  useEffect(() => {
+    const controller = new AbortController();
     setChartLoading(true);
     const headers = { 'Authorization': `Bearer ${token}` };
-    if (selectedUnit && selectedUnit !== 'ALL') {
-      headers['x-unit-id'] = selectedUnit;
+    if (selectedUnitId && selectedUnitId !== 'ALL') {
+      headers['x-unit-id'] = selectedUnitId;
     }
 
-    fetch(`http://localhost:5000/api/stats?chartRange=${chartRange}`, { headers })
+    fetch(`/api/stats?chartRange=${chartRange}`, {
+      headers,
+      signal: controller.signal
+    })
       .then(res => res.json())
       .then(data => {
+        if (controller.signal.aborted) return;
         setStats(data);
         setLoading(false);
         setChartLoading(false);
       })
       .catch(err => {
+        if (err.name === 'AbortError') return;
         console.error('Error fetching stats:', err);
         setLoading(false);
         setChartLoading(false);
       });
-  }, [token, chartRange, selectedUnit]);
+
+    return () => controller.abort();
+  }, [token, chartRange, selectedUnitId]);
 
   if (loading && !stats) {
     return (

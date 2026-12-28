@@ -236,10 +236,7 @@ exports.getPendingProductions = async (req, res) => {
       where.status = status;
     }
     if (req.unitId) {
-      where.OR = [
-        { unit_id: req.unitId },
-        { section: { unit_id: req.unitId } }
-      ];
+      where.unit_id = req.unitId;
     }
 
     const list = await prisma.pendingProduction.findMany({

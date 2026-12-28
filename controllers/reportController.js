@@ -314,31 +314,48 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
       where.unit_id = req.unitId;
     }
 
-    const list = await prisma.production.findMany({
+    // SQL-aggregated production totals per (section, card_no, style, process, production_date)
+    const groupedProds = await prisma.production.groupBy({
+      by: ['section_id', 'card_no_id', 'style_id', 'process_id', 'production_date'],
       where,
-      include: {
-        section: { select: { name: true } },
-        style: { select: { style_no: true, buyer: { select: { name: true } } } },
-        process: { select: { process_name: true } },
-        employee: {
-          select: {
-            id: true,
-            card_no: true,
-            name: true,
-            block: { select: { name: true } }
-          }
-        }
-      },
-      orderBy: [{ production_date: 'asc' }, { id: 'asc' }]
+      _sum: { quantity: true }
     });
+
+    const sectionIds = [...new Set(groupedProds.map(g => g.section_id).filter(Boolean))];
+    const uniqueEmpIds = [...new Set(groupedProds.map(g => g.card_no_id).filter(Boolean))];
+    const uniqueStyleIds = [...new Set(groupedProds.map(g => g.style_id).filter(Boolean))];
+    const uniqueProcIds = [...new Set(groupedProds.map(g => g.process_id).filter(Boolean))];
+
+    const [secList, empList, styleList, procList] = await Promise.all([
+      sectionIds.length > 0
+        ? prisma.section.findMany({ where: { id: { in: sectionIds } }, select: { id: true, name: true } })
+        : [],
+      uniqueEmpIds.length > 0
+        ? prisma.employee.findMany({
+            where: { id: { in: uniqueEmpIds } },
+            select: { id: true, card_no: true, name: true, block: { select: { name: true } } }
+          })
+        : [],
+      uniqueStyleIds.length > 0
+        ? prisma.style.findMany({ where: { id: { in: uniqueStyleIds } }, select: { id: true, style_no: true } })
+        : [],
+      uniqueProcIds.length > 0
+        ? prisma.process.findMany({ where: { id: { in: uniqueProcIds } }, select: { id: true, process_name: true } })
+        : []
+    ]);
+
+    const secInfoMap = new Map(secList.map(s => [s.id, s.name]));
+    const empInfoMap = new Map(empList.map(e => [e.id, e]));
+    const styleInfoMap = new Map(styleList.map(s => [s.id, s.style_no]));
+    const procInfoMap = new Map(procList.map(p => [p.id, p.process_name]));
 
     // Fetch target section name dynamically
     let defaultSectionName = 'All Sections';
     if (section_id && section_id !== 'All') {
       const targetSec = await prisma.section.findUnique({ where: { id: parseInt(section_id) }, select: { name: true } });
       if (targetSec) defaultSectionName = targetSec.name;
-    } else if (list[0]?.section?.name) {
-      defaultSectionName = list[0].section.name;
+    } else if (secList[0]?.name) {
+      defaultSectionName = secList[0].name;
     }
 
     const monthStr = formatReportMonthRange(startDate, endDate);
@@ -346,32 +363,33 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
 
     // Group production entries PER CARD NO (each worker gets their own separate sheet)
     const workerMap = new Map();
-    for (const item of list) {
-      const empId = item.employee?.id || item.card_no_id;
-      const empCardNo = item.employee?.card_no || String(empId);
+    for (const grp of groupedProds) {
+      const emp = empInfoMap.get(grp.card_no_id);
+      const empId = emp?.id || grp.card_no_id;
+      const empCardNo = emp?.card_no || String(empId);
       if (!workerMap.has(empId)) {
         workerMap.set(empId, {
           empCardNo,
-          empName: item.employee?.name || '—',
-          sectionName: item.section?.name || defaultSectionName,
-          blockName: item.employee?.block?.name || 'Nil',
+          empName: emp?.name || '—',
+          sectionName: secInfoMap.get(grp.section_id) || defaultSectionName,
+          blockName: emp?.block?.name || 'Nil',
           groupedMap: new Map()
         });
       }
       const worker = workerMap.get(empId);
-      const dateIso = item.production_date ? new Date(item.production_date).toISOString().slice(0, 10) : '';
-      const key = `${item.style_id}-${item.process_id}`;
+      const dateIso = grp.production_date ? new Date(grp.production_date).toISOString().slice(0, 10) : '';
+      const key = `${grp.style_id}-${grp.process_id}`;
       if (!worker.groupedMap.has(key)) {
         worker.groupedMap.set(key, {
           dateIsoSet: new Set(),
-          styleNo: item.style?.style_no || '—',
-          processName: item.process?.process_name || '—',
+          styleNo: styleInfoMap.get(grp.style_id) || '—',
+          processName: procInfoMap.get(grp.process_id) || '—',
           totalQuantity: 0
         });
       }
-      const grp = worker.groupedMap.get(key);
-      if (dateIso) grp.dateIsoSet.add(dateIso);
-      grp.totalQuantity += Number(item.quantity) || 0;
+      const entry = worker.groupedMap.get(key);
+      if (dateIso) entry.dateIsoSet.add(dateIso);
+      entry.totalQuantity += Number(grp._sum.quantity) || 0;
     }
 
     const workers = Array.from(workerMap.values()).sort((a, b) =>
@@ -694,40 +712,61 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
       where.unit_id = req.unitId;
     }
 
-    const list = await prisma.production.findMany({
+    // SQL-aggregated production totals per (section, card_no, style, process)
+    const groupedProds = await prisma.production.groupBy({
+      by: ['section_id', 'card_no_id', 'style_id', 'process_id'],
       where,
-      include: {
-        section: { select: { name: true } },
-        style: { select: { style_no: true, buyer: { select: { name: true } } } },
-        process: { select: { process_name: true } },
-        employee: {
-          select: {
-            id: true,
-            card_no: true,
-            name: true,
-            block: { select: { name: true } }
-          }
-        }
-      },
-      orderBy: [{ production_date: 'asc' }, { id: 'asc' }]
+      _sum: { quantity: true }
     });
 
-    const sectionIds = [...new Set(list.map(i => i.section_id).filter(Boolean))];
-    const pieceRates = sectionIds.length > 0
+    const sectionIds = [...new Set(groupedProds.map(i => i.section_id).filter(Boolean))];
+    const uniqueEmpIds = [...new Set(groupedProds.map(i => i.card_no_id).filter(Boolean))];
+    const uniqueStyleIds = [...new Set(groupedProds.map(i => i.style_id).filter(Boolean))];
+    const uniqueProcIds = [...new Set(groupedProds.map(i => i.process_id).filter(Boolean))];
+
+    const [secList, empList, styleList, procList] = await Promise.all([
+      sectionIds.length > 0
+        ? prisma.section.findMany({ where: { id: { in: sectionIds } }, select: { id: true, name: true } })
+        : [],
+      uniqueEmpIds.length > 0
+        ? prisma.employee.findMany({
+            where: { id: { in: uniqueEmpIds } },
+            select: { id: true, card_no: true, name: true, block: { select: { name: true } } }
+          })
+        : [],
+      uniqueStyleIds.length > 0
+        ? prisma.style.findMany({ where: { id: { in: uniqueStyleIds } }, select: { id: true, style_no: true } })
+        : [],
+      uniqueProcIds.length > 0
+        ? prisma.process.findMany({ where: { id: { in: uniqueProcIds } }, select: { id: true, process_name: true } })
+        : []
+    ]);
+
+    // Scope piece_rates strictly to style_nos present in this period (preserves buyer-independent matching)
+    const uniqueStyleNos = [...new Set(styleList.map(s => s.style_no).filter(Boolean))];
+    const pieceRates = (sectionIds.length > 0 && uniqueStyleNos.length > 0)
       ? await prisma.pieceRate.findMany({
-        where: { section_id: { in: sectionIds } },
-        select: {
-          section_id: true,
-          style_id: true,
-          process_id: true,
-          rate: true,
-          effective_date: true,
-          style: { select: { style_no: true } },
-          process: { select: { process_name: true } }
-        },
-        orderBy: [{ effective_date: 'desc' }, { id: 'desc' }]
-      })
+          where: {
+            section_id: { in: sectionIds },
+            style: { style_no: { in: uniqueStyleNos } }
+          },
+          select: {
+            section_id: true,
+            style_id: true,
+            process_id: true,
+            rate: true,
+            effective_date: true,
+            style: { select: { style_no: true } },
+            process: { select: { process_name: true } }
+          },
+          orderBy: [{ effective_date: 'desc' }, { id: 'desc' }]
+        })
       : [];
+
+    const secInfoMap = new Map(secList.map(s => [s.id, s.name]));
+    const empInfoMap = new Map(empList.map(e => [e.id, e]));
+    const styleInfoMap = new Map(styleList.map(s => [s.id, s.style_no]));
+    const procInfoMap = new Map(procList.map(p => [p.id, p.process_name]));
 
     const normKey = s => String(s || '').trim().toUpperCase();
     const endDateObj = endDate ? new Date(`${endDate}T23:59:59.999Z`) : new Date();
@@ -757,8 +796,8 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
     if (section_id && section_id !== 'All') {
       const targetSec = await prisma.section.findUnique({ where: { id: parseInt(section_id) }, select: { name: true } });
       if (targetSec) defaultSectionName = targetSec.name;
-    } else if (list[0]?.section?.name) {
-      defaultSectionName = list[0].section.name;
+    } else if (secList[0]?.name) {
+      defaultSectionName = secList[0].name;
     }
 
     const monthStr = formatReportMonthRange(startDate, endDate);
@@ -766,22 +805,25 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
 
     // Group production entries PER CARD NO (each worker gets their own separate wages sheet)
     const workerMap = new Map();
-    for (const item of list) {
-      const empId = item.employee?.id || item.card_no_id;
-      const empCardNo = item.employee?.card_no || String(empId);
+    for (const grp of groupedProds) {
+      const emp = empInfoMap.get(grp.card_no_id);
+      const empId = emp?.id || grp.card_no_id;
+      const empCardNo = emp?.card_no || String(empId);
       if (!workerMap.has(empId)) {
         workerMap.set(empId, {
           empCardNo,
-          empName: item.employee?.name || '—',
-          sectionName: item.section?.name || defaultSectionName,
-          blockName: item.employee?.block?.name || 'Nil',
+          empName: emp?.name || '—',
+          sectionName: secInfoMap.get(grp.section_id) || defaultSectionName,
+          blockName: emp?.block?.name || 'Nil',
           groupedWagesMap: new Map()
         });
       }
       const worker = workerMap.get(empId);
-      const key = `${item.style_id}-${item.process_id}`;
-      const prKey = `${item.section_id}-${item.style_id}-${item.process_id}`;
-      const nameKey = `${item.section_id}|${normKey(item.style?.style_no)}|${normKey(item.process?.process_name)}`;
+      const styleNo = styleInfoMap.get(grp.style_id) || '—';
+      const processName = procInfoMap.get(grp.process_id) || '—';
+      const key = `${grp.style_id}-${grp.process_id}`;
+      const prKey = `${grp.section_id}-${grp.style_id}-${grp.process_id}`;
+      const nameKey = `${grp.section_id}|${normKey(styleNo)}|${normKey(processName)}`;
       let rate = pieceRateMap.get(prKey) || 0;
       if (rate <= 0) rate = nameRateMap.get(nameKey) || 0;
       if (rate <= 0) rate = fallbackRateMap.get(prKey) || 0;
@@ -789,13 +831,13 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
 
       if (!worker.groupedWagesMap.has(key)) {
         worker.groupedWagesMap.set(key, {
-          styleNo: item.style?.style_no || '—',
-          processName: item.process?.process_name || '—',
+          styleNo,
+          processName,
           rate,
           totalPcs: 0
         });
       }
-      worker.groupedWagesMap.get(key).totalPcs += Number(item.quantity) || 0;
+      worker.groupedWagesMap.get(key).totalPcs += Number(grp._sum.quantity) || 0;
     }
 
     const workers = Array.from(workerMap.values()).sort((a, b) =>
@@ -1144,18 +1186,13 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
       boWhere.unit_id = req.unitId;
     }
 
-    // Fetch section, present period production, buyer orders, and SQL-aggregated previous production in parallel
-    const [sec, list, buyerOrders, prevProdAgg] = await Promise.all([
+    // Fetch section, SQL-aggregated present production, buyer orders, and SQL-aggregated previous production in parallel
+    const [sec, presentProdAgg, buyerOrders, prevProdAgg] = await Promise.all([
       prisma.section.findUnique({ where: { id: parseInt(section_id) }, select: { name: true } }),
-      prisma.production.findMany({
+      prisma.production.groupBy({
+        by: ['style_id', 'process_id'],
         where: prodWhere,
-        include: {
-          section: { select: { name: true } },
-          style: { select: { id: true, style_no: true, buyer_id: true, buyer: { select: { name: true } } } },
-          process: { select: { id: true, process_name: true } },
-          color: { select: { id: true, color_name: true } }
-        },
-        orderBy: { id: 'desc' }
+        _sum: { quantity: true }
       }),
       prisma.buyerOrder.findMany({
         where: boWhere,
@@ -1169,6 +1206,26 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
     ]);
 
     const sectionName = sec ? sec.name : 'Auto Winding';
+
+    // Fetch only the unique styles (with buyer) & processes referenced in present period
+    const presentStyleIds = [...new Set(presentProdAgg.map(r => r.style_id).filter(Boolean))];
+    const presentProcIds = [...new Set(presentProdAgg.map(r => r.process_id).filter(Boolean))];
+    const [presentStyles, presentProcs] = await Promise.all([
+      presentStyleIds.length > 0
+        ? prisma.style.findMany({
+            where: { id: { in: presentStyleIds } },
+            select: { id: true, style_no: true, buyer_id: true, buyer: { select: { name: true } } }
+          })
+        : [],
+      presentProcIds.length > 0
+        ? prisma.process.findMany({
+            where: { id: { in: presentProcIds } },
+            select: { id: true, process_name: true }
+          })
+        : []
+    ]);
+    const stLookup = new Map(presentStyles.map(s => [s.id, s]));
+    const prLookup = new Map(presentProcs.map(p => [p.id, p]));
 
     // Index buyer orders and previous production sums in O(1) Maps
     const orderByStyleProcess = new Map();
@@ -1187,21 +1244,22 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
     // Group present period production by (buyer, style, process)
     const statementMap = new Map();
 
-    list.forEach(item => {
-      const key = `${item.style?.buyer_id || 0}-${item.style_id}-${item.process_id}`;
+    presentProdAgg.forEach(row => {
+      const stObj = stLookup.get(row.style_id);
+      const prObj = prLookup.get(row.process_id);
+      const key = `${stObj?.buyer_id || 0}-${row.style_id}-${row.process_id}`;
       if (!statementMap.has(key)) {
         statementMap.set(key, {
-          buyerId: item.style?.buyer_id || 0,
-          buyerName: item.style?.buyer?.name || 'BEST WOOL SWEATERS',
-          styleId: item.style_id,
-          styleNo: item.style?.style_no || 'MEPI',
-          processId: item.process_id,
-          processName: item.process?.process_name || '100% OR COTTON 2/40',
+          buyerId: stObj?.buyer_id || 0,
+          buyerName: stObj?.buyer?.name || 'BEST WOOL SWEATERS',
+          styleId: row.style_id,
+          styleNo: stObj?.style_no || 'MEPI',
+          processId: row.process_id,
+          processName: prObj?.process_name || '100% OR COTTON 2/40',
           presentSalaryQty: 0
         });
       }
-      const existing = statementMap.get(key);
-      existing.presentSalaryQty += Number(item.quantity) || 0;
+      statementMap.get(key).presentSalaryQty += Number(row._sum.quantity) || 0;
     });
 
     // If present list is empty, also check if buyer orders exist for this section so the report isn't blank

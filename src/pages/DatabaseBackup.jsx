@@ -9,9 +9,7 @@ export default function DatabaseBackup({ token }) {
   const [restoringFile, setRestoringFile] = useState(null);
   const [refresh, setRefresh] = useState(false);
 
-  const API_BASE = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1' 
-    ? 'http://localhost:5000/api/backup'
-    : `http://${window.location.hostname}:5000/api/backup`;
+  const API_BASE = '/api/backup';
 
   useEffect(() => {
     setLoading(true);

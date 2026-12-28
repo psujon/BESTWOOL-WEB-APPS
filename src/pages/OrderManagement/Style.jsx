@@ -26,7 +26,7 @@ export default function Style({ token }) {
   }, [token]);
 
   const fetchBuyers = () => {
-    fetch('http://localhost:5000/api/buyers', {
+    fetch('/api/buyers', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -52,7 +52,7 @@ export default function Style({ token }) {
     if (searchVal && searchVal.trim() !== '') params.append('search', searchVal.trim());
 
     const qs = params.toString();
-    const url = `http://localhost:5000/api/styles${qs ? `?${qs}` : ''}`;
+    const url = `/api/styles${qs ? `?${qs}` : ''}`;
 
     fetch(url, {
       headers: { 'Authorization': `Bearer ${token}` }
@@ -120,7 +120,7 @@ export default function Style({ token }) {
 
     try {
       if (editingId !== null) {
-        const res = await fetch(`http://localhost:5000/api/styles/${editingId}`, {
+        const res = await fetch(`/api/styles/${editingId}`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -134,7 +134,7 @@ export default function Style({ token }) {
         toast.success('স্টাইল তথ্য সফলভাবে আপডেট করা হয়েছে!');
         setEditingId(null);
       } else {
-        const res = await fetch('http://localhost:5000/api/styles', {
+        const res = await fetch('/api/styles', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -179,7 +179,7 @@ export default function Style({ token }) {
 
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি এই স্টাইলটি ডিলিট করতে চান?')) {
-      fetch(`http://localhost:5000/api/styles/${id}`, {
+      fetch(`/api/styles/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })

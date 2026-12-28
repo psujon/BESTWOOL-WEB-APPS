@@ -95,12 +95,7 @@ exports.getStats = async (req, res) => {
     const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 0, 0, 0, 0);
     const endOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 59, 999);
 
-    const unitFilter = req.unitId ? {
-      OR: [
-        { unit_id: req.unitId },
-        { section: { unit_id: req.unitId } }
-      ]
-    } : null;
+    const unitFilter = req.unitId ? { unit_id: req.unitId } : null;
 
     const prodTodayWhere = {
       production_date: {
@@ -121,20 +116,10 @@ exports.getStats = async (req, res) => {
     const chartRange = req.query.chartRange || req.query.range || 'last_6';
     const rangeInfo = get6MonthRange(chartRange, today);
 
-    const prodRangeWhere = {
-      production_date: {
-        gte: rangeInfo.startDate,
-        lte: rangeInfo.endDate
-      }
-    };
-    if (unitFilter) {
-      prodRangeWhere.AND = [unitFilter];
-    }
-
     const prodRecentWhere = unitFilter || {};
 
     const unitSql = req.unitId
-      ? Prisma.sql`AND (p.unit_id = ${req.unitId} OR sec.unit_id = ${req.unitId})`
+      ? Prisma.sql`AND p.unit_id = ${req.unitId}`
       : Prisma.empty;
 
     const [
@@ -148,7 +133,7 @@ exports.getStats = async (req, res) => {
       dbBuyersList
     ] = await Promise.all([
       prisma.buyer.count(),
-      prisma.style.count(),
+      prisma.style.count({ where: { status: 'Active' } }),
       prisma.production.aggregate({
         _sum: { quantity: true },
         where: prodTodayWhere
@@ -180,7 +165,6 @@ exports.getStats = async (req, res) => {
         FROM production p
         LEFT JOIN styles st ON p.style_id = st.id
         LEFT JOIN buyers b ON st.buyer_id = b.id
-        LEFT JOIN sections sec ON p.section_id = sec.id
         WHERE p.production_date >= ${rangeInfo.startDate}
           AND p.production_date <= ${rangeInfo.endDate}
           ${unitSql}

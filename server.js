@@ -11,9 +11,20 @@ app.use(cors());
 app.use(compression());
 app.use(express.json({ limit: '5mb' }));
 
-// Logger Middleware
-app.use((req, res, next) => {
-  console.log(`[${new Date().toISOString()}] ${req.method} ${req.url}`);
+// Smart API Request Logger: verbose in dev, errors & slow requests (>=1000ms) only in production
+const IS_PROD = process.env.NODE_ENV === 'production';
+app.use('/api', (req, res, next) => {
+  const start = Date.now();
+  res.on('finish', () => {
+    const durationMs = Date.now() - start;
+    const isError = res.statusCode >= 400;
+    const isSlow = durationMs >= 1000;
+    if (!IS_PROD || isError || isSlow) {
+      const safeUrl = req.originalUrl.replace(/([?&]token=)[^&]+/i, '$1***');
+      const tag = isError ? 'ERROR' : isSlow ? 'SLOW' : 'API';
+      console.log(`[${new Date().toISOString()}] [${tag}] ${req.method} ${safeUrl} ${res.statusCode} (${durationMs}ms)`);
+    }
+  });
   next();
 });
 

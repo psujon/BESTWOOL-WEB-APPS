@@ -23,18 +23,11 @@ export default function Section({ token }) {
   useEffect(() => {
     fetchSections();
     fetchDepartments();
-
-    const handleUnitChange = () => {
-      fetchSections();
-      fetchDepartments();
-    };
-    window.addEventListener('unit-changed', handleUnitChange);
-    return () => window.removeEventListener('unit-changed', handleUnitChange);
   }, [token]);
 
   const fetchSections = () => {
     setLoading(true);
-    fetch('http://localhost:5000/api/sections', {
+    fetch('/api/sections', {
       headers: { 
         'Authorization': `Bearer ${token}`,
         'Cache-Control': 'no-cache'
@@ -53,7 +46,7 @@ export default function Section({ token }) {
   };
 
   const fetchDepartments = () => {
-    fetch('http://localhost:5000/api/departments', {
+    fetch('/api/departments', {
       headers: { 
         'Authorization': `Bearer ${token}`,
         'Cache-Control': 'no-cache'
@@ -84,7 +77,7 @@ export default function Section({ token }) {
     };
 
     if (editingId !== null) {
-      fetch(`http://localhost:5000/api/sections/${editingId}`, {
+      fetch(`/api/sections/${editingId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -105,7 +98,7 @@ export default function Section({ token }) {
         })
         .catch(err => toast.error(err.message));
     } else {
-      fetch('http://localhost:5000/api/sections', {
+      fetch('/api/sections', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -152,7 +145,7 @@ export default function Section({ token }) {
 
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি এই সেকশনটি ডিলিট করতে চান?')) {
-      fetch(`http://localhost:5000/api/sections/${id}`, {
+      fetch(`/api/sections/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })

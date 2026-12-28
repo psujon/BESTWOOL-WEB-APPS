@@ -132,7 +132,7 @@ export default function Color({ token }) {
   }, []);
 
   const fetchSections = () => {
-    fetch('http://localhost:5000/api/sections', {
+    fetch('/api/sections', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -141,7 +141,7 @@ export default function Color({ token }) {
   };
 
   const fetchStyles = () => {
-    fetch('http://localhost:5000/api/styles?status=Active', {
+    fetch('/api/styles?status=Active', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -150,7 +150,7 @@ export default function Color({ token }) {
   };
 
   const fetchProcesses = () => {
-    fetch('http://localhost:5000/api/processes', {
+    fetch('/api/processes', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -160,7 +160,7 @@ export default function Color({ token }) {
 
   const fetchColors = (search = '') => {
     setLoading(true);
-    let url = 'http://localhost:5000/api/colors';
+    let url = '/api/colors';
     if (search && search.trim() !== '') {
       url += `?search=${encodeURIComponent(search.trim())}`;
     } else {
@@ -241,7 +241,7 @@ export default function Color({ token }) {
 
     try {
       if (editingId !== null) {
-        const res = await fetch(`http://localhost:5000/api/colors/${editingId}`, {
+        const res = await fetch(`/api/colors/${editingId}`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -255,7 +255,7 @@ export default function Color({ token }) {
         toast.success('কালার তথ্য সফলভাবে আপডেট করা হয়েছে!');
         setEditingId(null);
       } else {
-        const res = await fetch('http://localhost:5000/api/colors', {
+        const res = await fetch('/api/colors', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -301,7 +301,7 @@ export default function Color({ token }) {
 
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি এই কালারটি ডিলিট করতে চান?')) {
-      fetch(`http://localhost:5000/api/colors/${id}`, {
+      fetch(`/api/colors/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })

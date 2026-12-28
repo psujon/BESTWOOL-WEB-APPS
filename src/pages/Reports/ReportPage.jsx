@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { FileText, Filter, Users, ShoppingBag, Gauge, ExternalLink, DollarSign, RotateCcw, ChevronDown, X, BarChart3, Tag, Check } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useUnit } from '../../context/UnitContext';
@@ -10,6 +10,7 @@ function SearchableCardSelect({ employees, values, onChange }) {
   const wrapperRef = useRef(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     function handleClickOutside(event) {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
         setIsOpen(false);
@@ -17,9 +18,9 @@ function SearchableCardSelect({ employees, values, onChange }) {
     }
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+  }, [isOpen]);
 
-  const selectedSet = new Set(values);
+  const selectedSet = useMemo(() => new Set(values), [values]);
 
   const toggleCard = (cardNo) => {
     if (selectedSet.has(cardNo)) {
@@ -38,14 +39,17 @@ function SearchableCardSelect({ employees, values, onChange }) {
     return `${values.length} টি কার্ড সিলেক্টেড (${values.slice(0, 2).join(', ')}${values.length > 2 ? '...' : ''})`;
   };
 
-  const filteredEmployees = employees.filter(emp => {
+  const filteredEmployees = useMemo(() => {
     const term = searchTerm.toLowerCase().trim();
-    if (!term) return true;
-    return (
+    if (!term) return employees;
+    return employees.filter(emp => (
       (emp.card_no && emp.card_no.toLowerCase().includes(term)) ||
       (emp.name && emp.name.toLowerCase().includes(term))
-    );
-  });
+    ));
+  }, [employees, searchTerm]);
+
+  const MAX_VISIBLE = 80;
+  const visibleEmployees = filteredEmployees.slice(0, MAX_VISIBLE);
 
   return (
     <div className="relative z-50" ref={wrapperRef}>
@@ -95,25 +99,32 @@ function SearchableCardSelect({ employees, values, onChange }) {
             <span>-- সকল কার্ড নং (ক্লিয়ার) --</span>
             {values.length > 0 && <span className="text-[10px] text-rose-400">রিসেট ({values.length})</span>}
           </div>
-          {filteredEmployees.length > 0 ? (
-            filteredEmployees.map(emp => {
-              const isSelected = selectedSet.has(emp.card_no);
-              return (
-                <div
-                  key={emp.id}
-                  onClick={() => toggleCard(emp.card_no)}
-                  className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-200 transition-colors flex items-center justify-between gap-2 ${isSelected ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-200'}`}
-                >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${isSelected ? 'bg-sky-500 border-sky-500 text-white' : 'border-white/20 bg-white/5'}`}>
-                      {isSelected && <Check size={11} strokeWidth={3} />}
-                    </span>
-                    <span className="truncate"><strong className="text-sky-400">{emp.card_no}</strong> - {emp.name}</span>
+          {visibleEmployees.length > 0 ? (
+            <>
+              {visibleEmployees.map(emp => {
+                const isSelected = selectedSet.has(emp.card_no);
+                return (
+                  <div
+                    key={emp.id}
+                    onClick={() => toggleCard(emp.card_no)}
+                    className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-200 transition-colors flex items-center justify-between gap-2 ${isSelected ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-200'}`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`w-4 h-4 rounded flex items-center justify-center border shrink-0 transition-colors ${isSelected ? 'bg-sky-500 border-sky-500 text-white' : 'border-white/20 bg-white/5'}`}>
+                        {isSelected && <Check size={11} strokeWidth={3} />}
+                      </span>
+                      <span className="truncate"><strong className="text-sky-400">{emp.card_no}</strong> - {emp.name}</span>
+                    </div>
+                    <span className="text-[10px] text-slate-400 shrink-0">{emp.designation}</span>
                   </div>
-                  <span className="text-[10px] text-slate-400 shrink-0">{emp.designation}</span>
+                );
+              })}
+              {filteredEmployees.length > MAX_VISIBLE && (
+                <div className="px-3 py-2 text-[10px] text-sky-400/80 text-center bg-[#0b0f19]/60">
+                  আরও {(filteredEmployees.length - MAX_VISIBLE).toLocaleString()} টি কার্ড আছে — টাইপ করে খুঁজুন
                 </div>
-              );
-            })
+              )}
+            </>
           ) : (
             <div className="px-3 py-3 text-xs text-slate-500 text-center">
               কোনো কার্ড নং পাওয়া যায়নি
@@ -156,14 +167,16 @@ export default function ReportPage({ token }) {
   const [endDate, setEndDate] = useState(getTodayDate);
 
   // Department-wise serialized sections
-  const filteredSections = selectedDepartment && selectedDepartment !== 'All'
-    ? sections
-        .filter(s => String(s.department_id) === String(selectedDepartment))
-        .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }))
-    : [];
+  const filteredSections = useMemo(() => (
+    selectedDepartment && selectedDepartment !== 'All'
+      ? sections
+          .filter(s => String(s.department_id) === String(selectedDepartment))
+          .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }))
+      : []
+  ), [sections, selectedDepartment]);
 
   // Section-wise serialized blocks
-  const filteredBlocks = (() => {
+  const filteredBlocks = useMemo(() => {
     let list = blocks;
     if (selectedSection && selectedSection !== 'All') {
       list = blocks.filter(b => !b.section_id || String(b.section_id) === String(selectedSection));
@@ -171,10 +184,10 @@ export default function ReportPage({ token }) {
     return [...list].sort((a, b) =>
       (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' })
     );
-  })();
+  }, [blocks, selectedSection]);
 
   // Section-wise & Block-wise filtered employees for Card No dropdown
-  const filteredEmployees = (() => {
+  const filteredEmployees = useMemo(() => {
     let list = employees;
     if (selectedSection && selectedSection !== 'All') {
       list = list.filter(e => String(e.section_id) === String(selectedSection));
@@ -188,7 +201,7 @@ export default function ReportPage({ token }) {
     return [...list].sort((a, b) =>
       (a.card_no || '').localeCompare(b.card_no || '', undefined, { numeric: true, sensitivity: 'base' })
     );
-  })();
+  }, [employees, selectedSection, selectedDepartment, filteredSections, selectedBlock]);
 
   const fetchOptions = () => {
     const headers = { 
@@ -202,7 +215,7 @@ export default function ReportPage({ token }) {
     const qs = params.toString() ? `?${params.toString()}` : '';
 
     // Fetch Departments
-    fetch(`http://localhost:5000/api/departments${qs}`, { headers })
+    fetch(`/api/departments${qs}`, { headers })
       .then(res => res.json())
       .then(data => {
         setDepartments(Array.isArray(data) ? data : []);
@@ -210,7 +223,7 @@ export default function ReportPage({ token }) {
       .catch(console.error);
 
     // Fetch Sections
-    fetch(`http://localhost:5000/api/sections${qs}`, { headers })
+    fetch(`/api/sections${qs}`, { headers })
       .then(res => res.json())
       .then(data => {
         const secList = Array.isArray(data) ? data : [];
@@ -225,7 +238,7 @@ export default function ReportPage({ token }) {
       .catch(console.error);
 
     // Fetch Blocks
-    fetch(`http://localhost:5000/api/blocks${qs}`, { headers })
+    fetch(`/api/blocks${qs}`, { headers })
       .then(res => res.json())
       .then(data => {
         const blkList = Array.isArray(data) ? data : [];
@@ -239,8 +252,10 @@ export default function ReportPage({ token }) {
       })
       .catch(console.error);
 
-    // Fetch Active Employees for Card No dropdown
-    fetch(`http://localhost:5000/api/employees${qs}`, { headers })
+    // Fetch Active Employees for Card No dropdown (minimal projection without joins)
+    const empParams = new URLSearchParams(params);
+    empParams.append('minimal', '1');
+    fetch(`/api/employees?${empParams.toString()}`, { headers })
       .then(res => res.json())
       .then(data => {
         const empList = Array.isArray(data) ? data : [];
@@ -253,12 +268,6 @@ export default function ReportPage({ token }) {
 
   useEffect(() => {
     fetchOptions();
-
-    const handleUnitChange = () => {
-      fetchOptions();
-    };
-    window.addEventListener('unit-changed', handleUnitChange);
-    return () => window.removeEventListener('unit-changed', handleUnitChange);
   }, [token, selectedUnitId]);
 
   const handleResetFilters = () => {
@@ -305,7 +314,7 @@ export default function ReportPage({ token }) {
       params.append('search', selectedCardNos.join(','));
     }
 
-    const pdfUrl = `http://localhost:5000/api/reports/pdf/employee?${params.toString()}`;
+    const pdfUrl = `/api/reports/pdf/employee?${params.toString()}`;
     const pdfWin = window.open(pdfUrl, '_blank');
     if (!pdfWin) toast.error('পপ-আপ উইন্ডো ব্লক করা আছে! দয়া করে ব্রাউজারে পপ-আপ অনুমতি দিন।');
     else toast.success('এমপ্লয়ী লিস্ট PDF রিপোর্ট অন্য ট্যাবে চালু করা হয়েছে!');
@@ -321,7 +330,7 @@ export default function ReportPage({ token }) {
       toast.error('দয়া করে তারিখ (হতে) এবং তারিখ (পর্যন্ত) সিলেক্ট করুন!');
       return;
     }
-    const pdfUrl = `http://localhost:5000/api/reports/pdf/monthly-production?${buildQueryParams()}`;
+    const pdfUrl = `/api/reports/pdf/monthly-production?${buildQueryParams()}`;
     const pdfWin = window.open(pdfUrl, '_blank');
     if (!pdfWin) toast.error('পপ-আপ উইন্ডো ব্লক করা আছে! দয়া করে ব্রাউজারে পপ-আপ অনুমতি দিন।');
     else toast.success('মান্থলি প্রোডাকশন রিপোর্ট অন্য ট্যাবে চালু করা হয়েছে!');
@@ -337,7 +346,7 @@ export default function ReportPage({ token }) {
       toast.error('দয়া করে তারিখ (হতে) এবং তারিখ (পর্যন্ত) সিলেক্ট করুন!');
       return;
     }
-    const pdfUrl = `http://localhost:5000/api/reports/pdf/monthly-wages?${buildQueryParams()}`;
+    const pdfUrl = `/api/reports/pdf/monthly-wages?${buildQueryParams()}`;
     const pdfWin = window.open(pdfUrl, '_blank');
     if (!pdfWin) toast.error('পপ-আপ উইন্ডো ব্লক করা আছে! দয়া করে ব্রাউজারে পপ-আপ অনুমতি দিন।');
     else toast.success('মান্থলি ওয়েজেস রিপোর্ট অন্য ট্যাবে চালু করা হয়েছে!');
@@ -353,7 +362,7 @@ export default function ReportPage({ token }) {
       toast.error('দয়া করে তারিখ (হতে) এবং তারিখ (পর্যন্ত) সিলেক্ট করুন!');
       return;
     }
-    const pdfUrl = `http://localhost:5000/api/reports/pdf/monthly-production-statement?${buildQueryParams()}`;
+    const pdfUrl = `/api/reports/pdf/monthly-production-statement?${buildQueryParams()}`;
     const pdfWin = window.open(pdfUrl, '_blank');
     if (!pdfWin) toast.error('পপ-আপ উইন্ডো ব্লক করা আছে! দয়া করে ব্রাউজারে পপ-আপ অনুমতি দিন।');
     else toast.success('মান্থলি প্রোডাকশন সামারী রিপোর্ট অন্য ট্যাবে চালু করা হয়েছে!');
@@ -365,7 +374,7 @@ export default function ReportPage({ token }) {
       toast.error('দয়া করে সেকশন সিলেক্ট করুন!');
       return;
     }
-    const pdfUrl = `http://localhost:5000/api/reports/pdf/monthly-rate-sheet?${buildQueryParams()}`;
+    const pdfUrl = `/api/reports/pdf/monthly-rate-sheet?${buildQueryParams()}`;
     const pdfWin = window.open(pdfUrl, '_blank');
     if (!pdfWin) toast.error('পপ-আপ উইন্ডো ব্লক করা আছে! দয়া করে ব্রাউজারে পপ-আপ অনুমতি দিন।');
     else toast.success('মান্থলি রেট শীট PDF অন্য ট্যাবে চালু করা হয়েছে!');
@@ -373,7 +382,7 @@ export default function ReportPage({ token }) {
 
   // 6. Buyer Order PDF
   const handleOpenBuyerOrderPdf = () => {
-    const pdfUrl = `http://localhost:5000/api/reports/pdf/buyer-order?${buildQueryParams()}`;
+    const pdfUrl = `/api/reports/pdf/buyer-order?${buildQueryParams()}`;
     const pdfWin = window.open(pdfUrl, '_blank');
     if (!pdfWin) toast.error('পপ-আপ উইন্ডো ব্লক করা আছে! দয়া করে ব্রাউজারে পপ-আপ অনুমতি দিন।');
     else toast.success('বায়ার অর্ডার PDF রিপোর্ট অন্য ট্যাবে চালু করা হয়েছে!');

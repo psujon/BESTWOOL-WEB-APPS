@@ -142,7 +142,7 @@ export default function YarnChallan({ token }) {
   }, []);
 
   const fetchSections = () => {
-    fetch('http://localhost:5000/api/sections', {
+    fetch('/api/sections', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -151,7 +151,7 @@ export default function YarnChallan({ token }) {
   };
 
   const fetchStyles = () => {
-    fetch('http://localhost:5000/api/styles?status=Active', {
+    fetch('/api/styles?status=Active', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -160,7 +160,7 @@ export default function YarnChallan({ token }) {
   };
 
   const fetchProcesses = () => {
-    fetch('http://localhost:5000/api/processes', {
+    fetch('/api/processes', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -170,7 +170,7 @@ export default function YarnChallan({ token }) {
 
   const fetchChallans = (search = '') => {
     setLoading(true);
-    let url = 'http://localhost:5000/api/yarn-challans';
+    let url = '/api/yarn-challans';
     if (search && search.trim() !== '') {
       url += `?search=${encodeURIComponent(search.trim())}`;
     }
@@ -229,7 +229,7 @@ export default function YarnChallan({ token }) {
     };
 
     if (editingId !== null) {
-      fetch(`http://localhost:5000/api/yarn-challans/${editingId}`, {
+      fetch(`/api/yarn-challans/${editingId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -256,7 +256,7 @@ export default function YarnChallan({ token }) {
           toast.error(err.message, { duration: 5000 });
         });
     } else {
-      fetch('http://localhost:5000/api/yarn-challans', {
+      fetch('/api/yarn-challans', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -323,7 +323,7 @@ export default function YarnChallan({ token }) {
 
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি এই চালানটি ডিলিট করতে চান?')) {
-      fetch(`http://localhost:5000/api/yarn-challans/${id}`, {
+      fetch(`/api/yarn-challans/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })

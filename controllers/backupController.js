@@ -1,8 +1,50 @@
 const path = require('path');
 const fs = require('fs');
+const { spawn } = require('child_process');
 const { prisma } = require('../db');
 
 const backupDir = path.join(__dirname, '../backups');
+
+// Auto-resolve mysqldump / mysql binary across XAMPP Windows & Linux servers
+function resolveMysqlBin(binName) {
+  const exeName = process.platform === 'win32' ? `${binName}.exe` : binName;
+  const candidates = [
+    process.env.MYSQL_BIN_DIR ? path.join(process.env.MYSQL_BIN_DIR, exeName) : null,
+    path.join('F:\\xampp\\mysql\\bin', exeName),
+    path.join('C:\\xampp\\mysql\\bin', exeName),
+    path.join('D:\\xampp\\mysql\\bin', exeName),
+    path.join('E:\\xampp\\mysql\\bin', exeName)
+  ].filter(Boolean);
+
+  for (const fullPath of candidates) {
+    if (fs.existsSync(fullPath)) {
+      return fullPath;
+    }
+  }
+  return binName; // Fallback to system PATH
+}
+
+function getDbConfig() {
+  let host = process.env.DB_HOST || 'localhost';
+  let port = process.env.DB_PORT || '3306';
+  let user = process.env.DB_USER || 'root';
+  let password = process.env.DB_PASS !== undefined ? process.env.DB_PASS : '';
+  let database = process.env.DB_NAME || 'production_pro_bw_db';
+
+  // Fallback parse from DATABASE_URL if DB_NAME wasn't explicitly set
+  if (!process.env.DB_NAME && process.env.DATABASE_URL) {
+    try {
+      const u = new URL(process.env.DATABASE_URL);
+      host = u.hostname || host;
+      port = u.port || port;
+      user = decodeURIComponent(u.username || user);
+      password = decodeURIComponent(u.password || password);
+      database = u.pathname.replace(/^\//, '') || database;
+    } catch (_) {}
+  }
+
+  return { host, port: String(port), user, password, database };
+}
 
 exports.getAll = async (req, res) => {
   try {
@@ -18,86 +60,98 @@ exports.getAll = async (req, res) => {
 
 exports.create = async (req, res) => {
   const userId = req.user ? req.user.id : null;
+  let filePath = null;
+
   try {
-    // Ensure backups directory exists
-    if (!fs.existsSync(backupDir)) {
-      fs.mkdirSync(backupDir, { recursive: true });
-    }
+    await fs.promises.mkdir(backupDir, { recursive: true });
+
+    const { host, port, user, password, database } = getDbConfig();
+    const mysqldumpBin = resolveMysqlBin('mysqldump');
 
     const now = new Date();
     const dateStr = now.toISOString().replace(/T/, '_').replace(/\..+/, '').replace(/:/g, '-');
-    const filename = `garments_db_full_backup_${dateStr}.sql`;
-    const filePath = path.join(backupDir, filename);
+    const filename = `${database}_full_backup_${dateStr}.sql`;
+    filePath = path.join(backupDir, filename);
 
-    // 1. Fetch all table names dynamically from MySQL
-    const tablesRaw = await prisma.$queryRawUnsafe(`SHOW TABLES`);
-    const tableNames = tablesRaw.map(row => Object.values(row)[0]);
+    const args = [
+      '-h', host,
+      '-P', port,
+      '-u', user,
+      '--single-transaction',
+      '--quick',
+      '--routines',
+      '--triggers',
+      '--add-drop-table',
+      '--default-character-set=utf8mb4',
+      database
+    ];
 
-    let sqlDump = `-- ========================================================\n`;
-    sqlDump += `-- GARMENTS DASHBOARD COMPLETE MYSQL DATABASE BACKUP\n`;
-    sqlDump += `-- Database: garments_db\n`;
-    sqlDump += `-- Created At: ${now.toLocaleString()}\n`;
-    sqlDump += `-- Total Tables Exported: ${tableNames.length}\n`;
-    sqlDump += `-- Includes: DATABASE, TABLE STRUCTURE (DDL) & DATA\n`;
-    sqlDump += `-- ========================================================\n\n`;
-
-    sqlDump += `CREATE DATABASE IF NOT EXISTS \`garments_db\` DEFAULT CHARACTER SET utf8mb4;\n`;
-    sqlDump += `USE \`garments_db\`;\n\n`;
-    sqlDump += `SET FOREIGN_KEY_CHECKS = 0;\n`;
-    sqlDump += `SET SQL_MODE = "NO_AUTO_VALUE_ON_ZERO";\n\n`;
-
-    for (const tableName of tableNames) {
-      sqlDump += `-- --------------------------------------------------------\n`;
-      sqlDump += `-- Table structure & data for table \`${tableName}\`\n`;
-      sqlDump += `-- --------------------------------------------------------\n\n`;
-      sqlDump += `DROP TABLE IF EXISTS \`${tableName}\`;\n`;
-
-      // Fetch exact DDL CREATE TABLE query
-      try {
-        const createResult = await prisma.$queryRawUnsafe(`SHOW CREATE TABLE \`${tableName}\``);
-        if (createResult && createResult[0]) {
-          const createSql = createResult[0]['Create Table'] || Object.values(createResult[0])[1];
-          sqlDump += `${createSql};\n\n`;
-        }
-      } catch (ddlErr) {
-        console.warn(`Could not get CREATE TABLE for ${tableName}:`, ddlErr.message);
-      }
-
-      // Fetch all table records
-      const records = await prisma.$queryRawUnsafe(`SELECT * FROM \`${tableName}\``);
-      if (Array.isArray(records) && records.length > 0) {
-        sqlDump += `-- Dumping data for table \`${tableName}\` (${records.length} records)\n`;
-
-        const keys = Object.keys(records[0]).map(k => `\`${k}\``).join(', ');
-
-        records.forEach(row => {
-          const values = Object.values(row).map(val => {
-            if (val === null || val === undefined) return 'NULL';
-            if (typeof val === 'number' || typeof val === 'boolean') return val;
-            if (val instanceof Date) {
-              return `'${val.toISOString().slice(0, 19).replace('T', ' ')}'`;
-            }
-            if (typeof val === 'object') {
-              return `'${String(JSON.stringify(val)).replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
-            }
-            return `'${String(val).replace(/\\/g, "\\\\").replace(/'/g, "''")}'`;
-          }).join(', ');
-
-          sqlDump += `INSERT INTO \`${tableName}\` (${keys}) VALUES (${values});\n`;
-        });
-        sqlDump += `\n`;
-      }
+    const childEnv = { ...process.env };
+    if (password) {
+      childEnv.MYSQL_PWD = password;
+    } else {
+      delete childEnv.MYSQL_PWD;
     }
 
-    sqlDump += `SET FOREIGN_KEY_CHECKS = 1;\n`;
+    await new Promise((resolve, reject) => {
+      const writeStream = fs.createWriteStream(filePath, { encoding: 'utf8' });
+      const child = spawn(mysqldumpBin, args, { env: childEnv });
 
-    // Save full SQL dump file
-    fs.writeFileSync(filePath, sqlDump, 'utf8');
+      let stderrOutput = '';
+      let settled = false;
 
-    const stats = fs.statSync(filePath);
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        writeStream.destroy();
+        try { child.kill(); } catch (_) {}
+        reject(err);
+      };
+
+      child.stderr.on('data', (chunk) => {
+        stderrOutput += chunk.toString();
+      });
+
+      child.on('error', (err) => {
+        fail(new Error(`mysqldump চালু করা যায়নি (${mysqldumpBin}): ${err.message}`));
+      });
+
+      writeStream.on('error', (err) => {
+        fail(new Error(`ব্যাকআপ ফাইল লিখতে সমস্যা হয়েছে: ${err.message}`));
+      });
+
+      child.stdout.pipe(writeStream);
+
+      let processExited = false;
+      let processCode = null;
+      let streamFinished = false;
+
+      const checkDone = () => {
+        if (settled || !processExited || !streamFinished) return;
+        settled = true;
+        if (processCode === 0) {
+          resolve();
+        } else {
+          reject(new Error(`mysqldump ত্রুটি (code ${processCode}): ${stderrOutput.trim() || 'Unknown error'}`));
+        }
+      };
+
+      child.on('close', (code) => {
+        processExited = true;
+        processCode = code;
+        checkDone();
+      });
+
+      writeStream.on('finish', () => {
+        streamFinished = true;
+        checkDone();
+      });
+    });
+
+    const stats = await fs.promises.stat(filePath);
     const sizeInBytes = stats.size;
-    const sizeFormatted = sizeInBytes > 1024 * 1024 
-      ? `${(sizeInBytes / (1024 * 1024)).toFixed(2)} MB` 
+    const sizeFormatted = sizeInBytes > 1024 * 1024
+      ? `${(sizeInBytes / (1024 * 1024)).toFixed(2)} MB`
       : `${(sizeInBytes / 1024).toFixed(1)} KB`;
 
     const backup = await prisma.backupHistory.create({
@@ -118,58 +172,107 @@ exports.create = async (req, res) => {
         backup_date: backup.backup_date,
         status: backup.status,
         file_size: backup.file_size,
-        filePath: filePath
+        filePath
       }
     });
   } catch (err) {
+    // Clean up incomplete/empty backup file on failure
+    if (filePath) {
+      try { await fs.promises.unlink(filePath); } catch (_) {}
+    }
     console.error('Full database backup creation error:', err);
     res.status(500).json({ message: err.message });
   }
 };
 
 exports.download = async (req, res) => {
-  const { filename } = req.params;
-  const filePath = path.join(backupDir, filename);
+  const safeName = path.basename(req.params.filename || '');
+  const filePath = path.join(backupDir, safeName);
 
-  if (!fs.existsSync(filePath)) {
+  try {
+    await fs.promises.access(filePath, fs.constants.R_OK);
+  } catch (_) {
     return res.status(404).json({ message: 'Backup file not found on server' });
   }
 
-  res.download(filePath, filename);
+  res.download(filePath, safeName);
 };
 
 exports.restore = async (req, res) => {
-  const { filename } = req.params;
-  const filePath = path.join(backupDir, filename);
+  const safeName = path.basename(req.params.filename || '');
+  const filePath = path.join(backupDir, safeName);
 
-  if (!fs.existsSync(filePath)) {
+  try {
+    await fs.promises.access(filePath, fs.constants.R_OK);
+  } catch (_) {
     return res.status(404).json({ message: 'ব্যাকআপ ফাইলটি সার্ভারে পাওয়া যায়নি' });
   }
 
   try {
-    const sqlContent = fs.readFileSync(filePath, 'utf8');
+    const { host, port, user, password, database } = getDbConfig();
+    const mysqlBin = resolveMysqlBin('mysql');
 
-    // Split queries by semicolon line end while ignoring comments
-    const statements = sqlContent
-      .split(/;\s*$/m)
-      .map(stmt => stmt.trim())
-      .filter(stmt => stmt.length > 0 && !stmt.startsWith('--'));
+    const args = [
+      '-h', host,
+      '-P', port,
+      '-u', user,
+      '--default-character-set=utf8mb4',
+      database
+    ];
 
-    await prisma.$executeRawUnsafe(`SET FOREIGN_KEY_CHECKS = 0;`);
-
-    for (const statement of statements) {
-      if (statement.trim()) {
-        try {
-          await prisma.$executeRawUnsafe(statement);
-        } catch (stmtErr) {
-          console.warn(`Restore statement notice: ${stmtErr.message}`);
-        }
-      }
+    const childEnv = { ...process.env };
+    if (password) {
+      childEnv.MYSQL_PWD = password;
+    } else {
+      delete childEnv.MYSQL_PWD;
     }
 
-    await prisma.$executeRawUnsafe(`SET FOREIGN_KEY_CHECKS = 1;`);
+    await new Promise((resolve, reject) => {
+      const readStream = fs.createReadStream(filePath);
+      const child = spawn(mysqlBin, args, { env: childEnv });
 
-    res.json({ message: `"${filename}" ব্যাকআপ ডাটাবেজে সফলভাবে রিস্টোর করা হয়েছে!` });
+      let stderrOutput = '';
+      let settled = false;
+
+      const fail = (err) => {
+        if (settled) return;
+        settled = true;
+        readStream.destroy();
+        try { child.kill(); } catch (_) {}
+        reject(err);
+      };
+
+      child.stderr.on('data', (chunk) => {
+        stderrOutput += chunk.toString();
+      });
+
+      child.on('error', (err) => {
+        fail(new Error(`mysql চালু করা যায়নি (${mysqlBin}): ${err.message}`));
+      });
+
+      readStream.on('error', (err) => {
+        fail(new Error(`ব্যাকআপ ফাইল পড়তে সমস্যা হয়েছে: ${err.message}`));
+      });
+
+      child.stdin.on('error', (err) => {
+        // EPIPE can happen if mysql exits early with an error; let close handler report stderr
+        if (err.code !== 'EPIPE') fail(err);
+      });
+
+      readStream.pipe(child.stdin);
+
+      child.on('close', (code) => {
+        if (settled) return;
+        settled = true;
+        if (code === 0) {
+          resolve();
+        } else {
+          reject(new Error(`mysql restore ত্রুটি (code ${code}): ${stderrOutput.trim() || 'Unknown error'}`));
+        }
+      });
+    });
+
+    res.json({ message: `"${safeName}" ব্যাকআপ ডাটাবেজে সফলভাবে রিস্টোর করা হয়েছে!` });
   } catch (err) {
     console.error('Database restore error:', err);
     res.status(500).json({ message: `রিস্টোর ব্যর্থ হয়েছে: ${err.message}` });

@@ -94,32 +94,55 @@ async function calculateSalaryData({ section_id, block_id, card_no, start_date, 
     where.unit_id = unitId;
   }
 
-  const [productions, pieceRates] = await Promise.all([
-    prisma.production.findMany({
-      where,
-      include: {
-        style: { select: { id: true, style_no: true } },
-        process: { select: { id: true, process_name: true } },
-        employee: {
-          select: {
-            id: true,
-            card_no: true,
-            name: true,
-            designation: true,
-            block: { select: { name: true } }
-          }
-        }
-      }
-    }),
-    prisma.pieceRate.findMany({
-      where: { section_id: secId },
-      include: {
-        style: { select: { style_no: true } },
-        process: { select: { process_name: true } }
-      },
-      orderBy: [{ effective_date: 'desc' }, { id: 'desc' }]
-    })
+  const groupedProds = await prisma.production.groupBy({
+    by: ['card_no_id', 'style_id', 'process_id'],
+    where,
+    _sum: { quantity: true }
+  });
+
+  // Fetch only the unique employees, styles, and processes referenced by grouped rows
+  const uniqueEmpIds = [...new Set(groupedProds.map(g => g.card_no_id).filter(Boolean))];
+  const uniqueStyleIds = [...new Set(groupedProds.map(g => g.style_id).filter(Boolean))];
+  const uniqueProcIds = [...new Set(groupedProds.map(g => g.process_id).filter(Boolean))];
+
+  const [empList, styleList, procList] = await Promise.all([
+    uniqueEmpIds.length > 0
+      ? prisma.employee.findMany({
+          where: { id: { in: uniqueEmpIds } },
+          select: { id: true, card_no: true, name: true, designation: true, block: { select: { name: true } } }
+        })
+      : [],
+    uniqueStyleIds.length > 0
+      ? prisma.style.findMany({ where: { id: { in: uniqueStyleIds } }, select: { id: true, style_no: true } })
+      : [],
+    uniqueProcIds.length > 0
+      ? prisma.process.findMany({ where: { id: { in: uniqueProcIds } }, select: { id: true, process_name: true } })
+      : []
   ]);
+
+  // Scope piece_rates strictly to style_nos present in this period (preserves buyer-independent matching)
+  const uniqueStyleNos = [...new Set(styleList.map(s => s.style_no).filter(Boolean))];
+  const pieceRates = uniqueStyleNos.length > 0
+    ? await prisma.pieceRate.findMany({
+        where: {
+          section_id: secId,
+          style: { style_no: { in: uniqueStyleNos } }
+        },
+        select: {
+          style_id: true,
+          process_id: true,
+          rate: true,
+          effective_date: true,
+          style: { select: { style_no: true } },
+          process: { select: { process_name: true } }
+        },
+        orderBy: [{ effective_date: 'desc' }, { id: 'desc' }]
+      })
+    : [];
+
+  const empInfoMap = new Map(empList.map(e => [e.id, e]));
+  const styleInfoMap = new Map(styleList.map(s => [s.id, s]));
+  const procInfoMap = new Map(procList.map(p => [p.id, p]));
 
   // Build effective rate maps: match by (section + style + process) regardless of buyer
   const normKey = s => String(s || '').trim().toUpperCase();
@@ -147,27 +170,30 @@ async function calculateSalaryData({ section_id, block_id, card_no, start_date, 
 
   // Group by employee
   const empMap = new Map();
-  for (const prod of productions) {
-    if (!prod.employee) continue;
-    const empId = prod.employee.id;
+  for (const grp of groupedProds) {
+    const emp = empInfoMap.get(grp.card_no_id);
+    if (!emp) continue;
+    const empId = emp.id;
     if (!empMap.has(empId)) {
       empMap.set(empId, {
         employee_id: empId,
-        card_no: prod.employee.card_no || '—',
-        employee_name: prod.employee.name || '—',
-        designation: prod.employee.designation || '—',
-        block_name: prod.employee.block?.name || 'Nil',
+        card_no: emp.card_no || '—',
+        employee_name: emp.name || '—',
+        designation: emp.designation || '—',
+        block_name: emp.block?.name || 'Nil',
         total_pcs: 0,
         detailsMap: new Map()
       });
     }
 
     const empRec = empMap.get(empId);
-    const qty = Number(prod.quantity) || 0;
+    const qty = Number(grp._sum.quantity) || 0;
     empRec.total_pcs += qty;
 
-    const detailKey = `${prod.style_id}-${prod.process_id}`;
-    const nameKey = `${normKey(prod.style?.style_no)}|${normKey(prod.process?.process_name)}`;
+    const styleObj = styleInfoMap.get(grp.style_id);
+    const procObj = procInfoMap.get(grp.process_id);
+    const detailKey = `${grp.style_id}-${grp.process_id}`;
+    const nameKey = `${normKey(styleObj?.style_no)}|${normKey(procObj?.process_name)}`;
     let rate = rateMap.get(detailKey) || 0;
     if (rate <= 0) rate = nameRateMap.get(nameKey) || 0;
     if (rate <= 0) rate = fallbackRateMap.get(detailKey) || 0;
@@ -175,10 +201,10 @@ async function calculateSalaryData({ section_id, block_id, card_no, start_date, 
 
     if (!empRec.detailsMap.has(detailKey)) {
       empRec.detailsMap.set(detailKey, {
-        style_id: prod.style_id,
-        style_no: prod.style?.style_no || '—',
-        process_id: prod.process_id,
-        process_name: prod.process?.process_name || '—',
+        style_id: grp.style_id,
+        style_no: styleObj?.style_no || '—',
+        process_id: grp.process_id,
+        process_name: procObj?.process_name || '—',
         qty: 0,
         rate,
         amount: 0

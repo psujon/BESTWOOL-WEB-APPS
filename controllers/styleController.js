@@ -48,16 +48,13 @@ exports.create = async (req, res) => {
     const bId = parseInt(buyer_id);
     const sNo = (style_no || '').trim();
 
-    // Check duplicate style for buyer
-    const existingList = await prisma.style.findMany({
-      where: { buyer_id: bId }
+    // Check duplicate style for buyer (indexed findFirst)
+    const duplicate = await prisma.style.findFirst({
+      where: { buyer_id: bId, style_no: sNo },
+      select: { id: true }
     });
 
-    const isDuplicate = existingList.some(
-      s => s.style_no && s.style_no.trim().toLowerCase() === sNo.toLowerCase()
-    );
-
-    if (isDuplicate) {
+    if (duplicate) {
       return res.status(400).json({ 
         message: 'ডুপ্লিকেট এন্ট্রি সম্ভব নয়! এই বায়ারের জন্য এই স্টাইল নম্বরটি ইতোমধ্যে বিদ্যমান রয়েছে।' 
       });
@@ -87,19 +84,13 @@ exports.update = async (req, res) => {
     const bId = parseInt(buyer_id);
     const sNo = (style_no || '').trim();
 
-    // Check duplicate style excluding current record
-    const existingList = await prisma.style.findMany({
-      where: {
-        buyer_id: bId,
-        NOT: { id: styleId }
-      }
+    // Check duplicate style excluding current record (indexed findFirst)
+    const duplicate = await prisma.style.findFirst({
+      where: { buyer_id: bId, style_no: sNo, NOT: { id: styleId } },
+      select: { id: true }
     });
 
-    const isDuplicate = existingList.some(
-      s => s.style_no && s.style_no.trim().toLowerCase() === sNo.toLowerCase()
-    );
-
-    if (isDuplicate) {
+    if (duplicate) {
       return res.status(400).json({ 
         message: 'ডুপ্লিকেট এন্ট্রি সম্ভব নয়! এই বায়ারের জন্য এই স্টাইল নম্বরটি ইতোমধ্যে বিদ্যমান রয়েছে।' 
       });

@@ -1,7 +1,9 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { DollarSign, Edit, Trash2, XCircle, Search, AlertCircle, ChevronDown, ChevronLeft, ChevronRight, X, Calendar, RotateCcw, Zap, CheckCircle, Loader2, Sparkles, Building2, Layers, Check, Save, TrendingUp, History, Eye, Undo2, BarChart3 } from 'lucide-react';
+import { DollarSign, Edit, Trash2, XCircle, Search, AlertCircle, ChevronDown, ChevronLeft, ChevronRight, X, Calendar, RotateCcw, Zap, CheckCircle, Loader2, Sparkles, Building2, Layers, Check, Save, TrendingUp, History, BarChart3 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useUnit } from '../../context/UnitContext';
+import RateIncrementHistoryTab from './RateIncrementHistoryTab';
+import StyleRateReportTab from './StyleRateReportTab';
 
 function SearchableSelect({
   options = [],
@@ -174,6 +176,197 @@ const formatDate = (dateInput) => {
   return `${dd}/${mm}/${yyyy}`;
 };
 
+const PieceRateRow = React.memo(function PieceRateRow({
+  item,
+  index,
+  serialNo,
+  isRowSelected,
+  bulkEditMode,
+  bulkRateVal,
+  bulkStatus,
+  isInlineEditing,
+  inlineRate,
+  inlineDate,
+  inlineSaving,
+  handlersRef
+}) {
+  return (
+    <tr
+      className={`transition-colors ${isInlineEditing
+        ? 'bg-sky-500/10 border-l-4 border-sky-400'
+        : isRowSelected
+          ? 'bg-violet-500/10'
+          : 'hover:bg-white/2'
+        }`}
+    >
+      <td className="py-1.5 px-2.5 text-center">
+        <input
+          type="checkbox"
+          checked={isRowSelected}
+          onChange={() => handlersRef.current.toggleSelectRate(item)}
+          className="w-3.5 h-3.5 rounded accent-violet-500 cursor-pointer"
+        />
+      </td>
+      <td className="py-1.5 px-3 text-slate-400">{serialNo.toLocaleString()}</td>
+      <td className="py-1.5 px-3 font-semibold text-slate-200">{item.section_name || '—'}</td>
+      <td className="py-1.5 px-3 text-slate-300">{item.buyer_name || '—'}</td>
+      <td className="py-1.5 px-3">
+        <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20">
+          {item.style_no || '—'}
+        </span>
+      </td>
+      <td className="py-1.5 px-3 text-slate-300">{item.process_name || '—'}</td>
+
+      {/* Rate Column: Bulk Edit Mode OR Single Inline Editable */}
+      <td
+        className="py-1.5 px-3 font-bold"
+        onDoubleClick={() => {
+          if (!bulkEditMode && !isInlineEditing) handlersRef.current.startInlineEdit(item);
+        }}
+        title={!bulkEditMode && !isInlineEditing ? 'ডাবল ক্লিক করে রেট এডিট করুন' : ''}
+      >
+        {bulkEditMode ? (
+          <div className="flex items-center gap-1.5">
+            <input
+              ref={(el) => { handlersRef.current.bulkInputRefs.current[index] = el; }}
+              type="number"
+              step="0.01"
+              min="0"
+              value={bulkRateVal}
+              onChange={(e) => handlersRef.current.handleBulkRateChange(item.id, e.target.value)}
+              onFocus={(e) => e.target.select()}
+              onBlur={() => handlersRef.current.handleBulkRateBlur(item.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === 'ArrowDown') {
+                  e.preventDefault();
+                  handlersRef.current.handleBulkRateBlur(item.id);
+                  const nextInput = handlersRef.current.bulkInputRefs.current[index + 1];
+                  if (nextInput) {
+                    nextInput.focus();
+                    nextInput.select();
+                  }
+                } else if (e.key === 'ArrowUp') {
+                  e.preventDefault();
+                  handlersRef.current.handleBulkRateBlur(item.id);
+                  const prevInput = handlersRef.current.bulkInputRefs.current[index - 1];
+                  if (prevInput) {
+                    prevInput.focus();
+                    prevInput.select();
+                  }
+                }
+              }}
+              className={`w-24 bg-[#0b0f19] border rounded-lg px-2 py-1 text-emerald-400 font-bold text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 transition-colors ${bulkStatus === 'error'
+                ? 'border-rose-500 text-rose-400'
+                : bulkStatus === 'saved'
+                  ? 'border-emerald-500/60'
+                  : bulkStatus === 'dirty'
+                    ? 'border-amber-400/70'
+                    : 'border-sky-500/40'
+                }`}
+              placeholder="0.00"
+            />
+            <span className="text-[11px] text-slate-400 font-medium">BDT</span>
+            {bulkStatus === 'saving' && (
+              <Loader2 size={13} className="text-sky-400 animate-spin shrink-0" title="সেভ হচ্ছে..." />
+            )}
+            {bulkStatus === 'saved' && (
+              <Check size={13} className="text-emerald-400 shrink-0" title="অটো সেভ হয়েছে" />
+            )}
+            {bulkStatus === 'error' && (
+              <AlertCircle size={13} className="text-rose-400 shrink-0" title="সেভ ব্যর্থ" />
+            )}
+          </div>
+        ) : isInlineEditing ? (
+          <div className="flex items-center gap-1.5">
+            <input
+              type="number"
+              step="0.01"
+              value={inlineRate}
+              onChange={(e) => handlersRef.current.setInlineRate(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handlersRef.current.handleInlineSave(item);
+                if (e.key === 'Escape') handlersRef.current.cancelInlineEdit();
+              }}
+              autoFocus
+              className="w-24 bg-[#0b0f19] border border-sky-400 rounded-lg px-2.5 py-1 text-emerald-400 font-bold text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-inner"
+              placeholder="0.00"
+            />
+            <span className="text-xs text-slate-400 font-medium">BDT</span>
+          </div>
+        ) : (
+          <span className="text-emerald-400 font-bold">{Number(item.rate).toFixed(2)} BDT</span>
+        )}
+      </td>
+
+      {/* Effective Date Column: Inline Editable */}
+      <td className="py-1.5 px-3 text-slate-300">
+        {isInlineEditing ? (
+          <input
+            type="date"
+            value={inlineDate}
+            onChange={(e) => handlersRef.current.setInlineDate(e.target.value)}
+            style={{ colorScheme: 'dark' }}
+            className="bg-[#0b0f19] border border-white/20 rounded-lg px-2 py-1 text-slate-200 text-xs focus:outline-none focus:border-sky-400"
+          />
+        ) : (
+          item.effective_date ? new Date(item.effective_date).toLocaleDateString('en-GB') : '—'
+        )}
+      </td>
+
+      {/* Actions Column: Save/Cancel when editing, Edit/Delete when idle */}
+      <td className="py-1.5 px-3">
+        {isInlineEditing ? (
+          <div className="flex items-center justify-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => handlersRef.current.handleInlineSave(item)}
+              disabled={inlineSaving}
+              className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-md shadow-emerald-500/20 transition-all cursor-pointer active:scale-95"
+              title="সংরক্ষণ করুন (Save)"
+            >
+              {inlineSaving ? (
+                <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+              ) : (
+                <Check size={13} />
+              )}
+              <span>সেভ</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handlersRef.current.cancelInlineEdit()}
+              disabled={inlineSaving}
+              className="inline-flex items-center gap-1 px-2 py-1 bg-slate-700/80 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs transition-all cursor-pointer"
+              title="বাতিল করুন (Cancel)"
+            >
+              <X size={13} />
+              <span>বাতিল</span>
+            </button>
+          </div>
+        ) : (
+          <div className="flex gap-1.5 justify-center">
+            <button
+              type="button"
+              onClick={() => handlersRef.current.startInlineEdit(item)}
+              className="inline-flex items-center justify-center w-7 h-7 border border-sky-500/20 rounded-lg text-sky-400 hover:bg-sky-500/10 transition-colors cursor-pointer"
+              title="টেবিলে রেট এডিট করুন"
+            >
+              <Edit size={13} />
+            </button>
+            <button
+              type="button"
+              onClick={() => handlersRef.current.handleDelete(item.id)}
+              className="inline-flex items-center justify-center w-7 h-7 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
+              title="ডিলিট করুন"
+            >
+              <Trash2 size={14} />
+            </button>
+          </div>
+        )}
+      </td>
+    </tr>
+  );
+});
+
 export default function PieceRate({ token }) {
   const { selectedUnitId } = useUnit();
   const [rates, setRates] = useState([]);
@@ -215,6 +408,7 @@ export default function PieceRate({ token }) {
   const [bulkSavingAll, setBulkSavingAll] = useState(false);
   const autoSaveTimersRef = useRef({});
   const bulkInputRefs = useRef({});
+  const rowHandlersRef = useRef({});
 
   // Clear pending auto-save timers on unmount
   useEffect(() => {
@@ -257,127 +451,6 @@ export default function PieceRate({ token }) {
   const [incSkipZero, setIncSkipZero] = useState(true);
   const [incNote, setIncNote] = useState('');
   const [incApplying, setIncApplying] = useState(false);
-
-  // Increment History States
-  const [incBatches, setIncBatches] = useState([]);
-  const [loadingIncBatches, setLoadingIncBatches] = useState(false);
-  const [incStatusFilter, setIncStatusFilter] = useState('All');
-  const [incSectionFilter, setIncSectionFilter] = useState('All');
-  const [activeIncBatch, setActiveIncBatch] = useState(null);
-  const [incDetailSearch, setIncDetailSearch] = useState('');
-  const [loadingIncDetail, setLoadingIncDetail] = useState(false);
-  const [revertingKey, setRevertingKey] = useState(null);
-
-  // Style Rate Report Tab States
-  const [reportDepartmentId, setReportDepartmentId] = useState('');
-  const [reportSectionId, setReportSectionId] = useState('');
-  const [reportStyleId, setReportStyleId] = useState('');
-  const [reportProcessId, setReportProcessId] = useState('');
-  const [reportProcesses, setReportProcesses] = useState([]);
-  const [styleReportData, setStyleReportData] = useState(null);
-  const [loadingStyleReport, setLoadingStyleReport] = useState(false);
-  const [reportHasSearched, setReportHasSearched] = useState(false);
-
-  // Department-wise serialized sections for Style Rate Report
-  const reportFilteredSections = useMemo(() => {
-    if (!reportDepartmentId) return [];
-    return sections
-      .filter(s => String(s.department_id) === String(reportDepartmentId))
-      .sort((a, b) => (a.name || '').localeCompare(b.name || '', undefined, { numeric: true, sensitivity: 'base' }));
-  }, [sections, reportDepartmentId]);
-
-  // Active-only styles for Style Rate Report
-  const activeStyleOptions = useMemo(() => (
-    (styles || [])
-      .filter(st => !st.status || st.status === 'Active' || st.status === 'Running')
-      .map(st => ({
-        id: st.id,
-        label: st.style_no,
-        sublabel: ''
-      }))
-  ), [styles]);
-
-  // Load processes on-demand when section or style changes in Style Rate Report
-  useEffect(() => {
-    if (!token || (!reportSectionId && !reportStyleId)) {
-      setReportProcesses([]);
-      return;
-    }
-    const params = new URLSearchParams();
-    if (reportSectionId) params.append('section_id', reportSectionId);
-    if (reportStyleId) params.append('style_id', reportStyleId);
-    params.append('status', 'Active');
-
-    fetch(`http://localhost:5000/api/processes?${params.toString()}`, {
-      headers: { 'Authorization': `Bearer ${token}`, 'Cache-Control': 'no-cache' }
-    })
-      .then(res => res.json())
-      .then(data => {
-        const list = Array.isArray(data) ? data : (Array.isArray(data?.data) ? data.data : []);
-        setReportProcesses(list);
-      })
-      .catch(err => console.error('Error loading report processes:', err));
-  }, [reportSectionId, reportStyleId, token]);
-
-  const fetchStyleRateReport = async (
-    stId = reportStyleId,
-    deptId = reportDepartmentId,
-    secId = reportSectionId,
-    procId = reportProcessId
-  ) => {
-    if (!stId) {
-      toast.error('অনুগ্রহ করে একটি একটিভ স্টাইল সিলেক্ট করুন!');
-      return;
-    }
-    setLoadingStyleReport(true);
-    setReportHasSearched(true);
-    try {
-      const params = new URLSearchParams();
-      if (deptId) params.append('department_id', deptId);
-      if (secId) params.append('section_id', secId);
-      if (procId) params.append('process_id', procId);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(`http://localhost:5000/api/rate-increments/style-report/${stId}${qs}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Cache-Control': 'no-cache'
-        }
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'স্টাইল রিপোর্ট লোড করতে ব্যর্থ হয়েছে');
-      setStyleReportData(data);
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setLoadingStyleReport(false);
-    }
-  };
-
-  const handleStyleReportSearch = (e) => {
-    if (e) e.preventDefault();
-    fetchStyleRateReport(reportStyleId, reportDepartmentId, reportSectionId, reportProcessId);
-  };
-
-  const handleResetStyleReport = () => {
-    setReportDepartmentId('');
-    setReportSectionId('');
-    setReportStyleId('');
-    setReportProcessId('');
-    setReportProcesses([]);
-    setStyleReportData(null);
-    setReportHasSearched(false);
-  };
-
-  const filteredIncDetailItems = useMemo(() => {
-    const list = activeIncBatch?.items || [];
-    const q = incDetailSearch.trim().toLowerCase();
-    if (!q) return list;
-    return list.filter(it =>
-      (it.style_no && it.style_no.toLowerCase().includes(q)) ||
-      (it.buyer_name && it.buyer_name.toLowerCase().includes(q)) ||
-      (it.process_name && it.process_name.toLowerCase().includes(q))
-    );
-  }, [activeIncBatch, incDetailSearch]);
 
   const clearSelection = () => {
     setSelectedRatesMap(new Map());
@@ -449,7 +522,7 @@ export default function PieceRate({ token }) {
     if (filterProcess && filterProcess !== '') params.append('process_id', filterProcess);
     if (searchQuery && searchQuery.trim() !== '') params.append('search', searchQuery.trim());
 
-    const res = await fetch(`http://localhost:5000/api/piece-rates?${params.toString()}`, {
+    const res = await fetch(`/api/piece-rates?${params.toString()}`, {
       headers: {
         'Authorization': `Bearer ${token}`,
         'Cache-Control': 'no-cache'
@@ -473,35 +546,6 @@ export default function PieceRate({ token }) {
       return { ...r, oldRate, newRate, diff, skipped };
     });
   }, [incTargetRows, incType, incValue, incRounding, incSkipZero]);
-
-  const fetchIncBatches = async (secFilter = incSectionFilter, stFilter = incStatusFilter) => {
-    setLoadingIncBatches(true);
-    try {
-      const params = new URLSearchParams();
-      if (secFilter && secFilter !== 'All') params.append('section_id', secFilter);
-      if (stFilter && stFilter !== 'All') params.append('status', stFilter);
-      const qs = params.toString() ? `?${params.toString()}` : '';
-      const res = await fetch(`http://localhost:5000/api/rate-increments${qs}`, {
-        headers: {
-          'Authorization': `Bearer ${token}`,
-          'Cache-Control': 'no-cache'
-        }
-      });
-      const data = await res.json();
-      setIncBatches(Array.isArray(data) ? data : []);
-    } catch (err) {
-      console.error('Error fetching increment batches:', err);
-      toast.error('ইনক্রিমেন্ট হিস্টোরি লোড করতে সমস্যা হয়েছে');
-    } finally {
-      setLoadingIncBatches(false);
-    }
-  };
-
-  useEffect(() => {
-    if (activeTab === 'history' && token) {
-      fetchIncBatches(incSectionFilter, incStatusFilter);
-    }
-  }, [activeTab, incSectionFilter, incStatusFilter, token]);
 
   const handleOpenIncModal = async () => {
     if (rates.length === 0) {
@@ -553,7 +597,7 @@ export default function PieceRate({ token }) {
 
     setIncApplying(true);
     try {
-      const res = await fetch('http://localhost:5000/api/rate-increments/apply', {
+      const res = await fetch('/api/rate-increments/apply', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -585,75 +629,6 @@ export default function PieceRate({ token }) {
       toast.error(err.message);
     } finally {
       setIncApplying(false);
-    }
-  };
-
-  const handleViewIncBatch = async (batchId) => {
-    setLoadingIncDetail(true);
-    setIncDetailSearch('');
-    try {
-      const res = await fetch(`http://localhost:5000/api/rate-increments/${batchId}`, {
-        headers: { 'Authorization': `Bearer ${token}`, 'Cache-Control': 'no-cache' }
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'ব্যাচ ডিটেইল লোড ব্যর্থ');
-      setActiveIncBatch(data);
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setLoadingIncDetail(false);
-    }
-  };
-
-  const handleRevertIncItem = async (item) => {
-    if (!window.confirm(`"${item.style_no} (${item.process_name})"-এর ইনক্রিমেন্ট বাদ দিয়ে পুরোনো রেট ${item.old_rate.toFixed(2)} ফিরিয়ে আনতে চান?`)) {
-      return;
-    }
-    setRevertingKey(`item-${item.id}`);
-    try {
-      const res = await fetch(`http://localhost:5000/api/rate-increments/items/${item.id}/revert`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'রিভার্ট করতে ব্যর্থ হয়েছে');
-      toast.success(data.message);
-      await fetchIncBatches(incSectionFilter, incStatusFilter);
-      if (activeIncBatch) await handleViewIncBatch(activeIncBatch.id);
-      if (hasSearched) {
-        fetchRates(filterStartDate, filterEndDate, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment, page, pageSize);
-      }
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setRevertingKey(null);
-    }
-  };
-
-  const handleRevertIncBatch = async (batch) => {
-    if (!window.confirm(`আপনি কি নিশ্চিতভাবে ব্যাচ #${batch.id}-এর সকল Active ইনক্রিমেন্ট বাদ দিয়ে পুরোনো রেট ফিরিয়ে আনতে চান?`)) {
-      return;
-    }
-    setRevertingKey(`batch-${batch.id}`);
-    try {
-      const res = await fetch(`http://localhost:5000/api/rate-increments/${batch.id}/revert`, {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` }
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.message || 'ব্যাচ রিভার্ট করতে ব্যর্থ হয়েছে');
-      toast.success(data.message);
-      await fetchIncBatches(incSectionFilter, incStatusFilter);
-      if (activeIncBatch && activeIncBatch.id === batch.id) {
-        await handleViewIncBatch(batch.id);
-      }
-      if (hasSearched) {
-        fetchRates(filterStartDate, filterEndDate, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment, page, pageSize);
-      }
-    } catch (err) {
-      toast.error(err.message);
-    } finally {
-      setRevertingKey(null);
     }
   };
 
@@ -710,7 +685,7 @@ export default function PieceRate({ token }) {
     setBulkResult(null);
 
     try {
-      const res = await fetch('http://localhost:5000/api/piece-rates/bulk-process', {
+      const res = await fetch('/api/piece-rates/bulk-process', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -790,7 +765,7 @@ export default function PieceRate({ token }) {
     if (searchVal && searchVal.trim() !== '') params.append('search', searchVal.trim());
 
     const qs = params.toString();
-    const url = `http://localhost:5000/api/piece-rates${qs ? `?${qs}` : ''}`;
+    const url = `/api/piece-rates${qs ? `?${qs}` : ''}`;
 
     const headers = { 'Authorization': `Bearer ${token}` };
     if (selectedUnitId && selectedUnitId !== 'ALL') {
@@ -834,7 +809,7 @@ export default function PieceRate({ token }) {
   };
 
   const fetchDepartments = () => {
-    fetch('http://localhost:5000/api/departments', {
+    fetch('/api/departments', {
       headers: {
         'Authorization': `Bearer ${token}`,
         'Cache-Control': 'no-cache'
@@ -846,7 +821,7 @@ export default function PieceRate({ token }) {
   };
 
   const fetchSections = () => {
-    fetch('http://localhost:5000/api/sections', {
+    fetch('/api/sections', {
       headers: {
         'Authorization': `Bearer ${token}`,
         'Cache-Control': 'no-cache'
@@ -858,7 +833,7 @@ export default function PieceRate({ token }) {
   };
 
   const fetchStyles = () => {
-    fetch('http://localhost:5000/api/styles?status=Active', {
+    fetch('/api/styles?status=Active', {
       headers: {
         'Authorization': `Bearer ${token}`,
         'Cache-Control': 'no-cache'
@@ -869,19 +844,11 @@ export default function PieceRate({ token }) {
       .catch(err => console.error('Error fetching styles:', err));
   };
 
-  // Load master dropdowns ONCE on mount (never on every filter/search keystroke!)
+  // Load master dropdowns ONCE on mount (DashboardLayout remounts Outlet via key={unitRefreshKey} on unit switch)
   useEffect(() => {
     fetchDepartments();
     fetchSections();
     fetchStyles();
-
-    const handleUnitChange = () => {
-      fetchDepartments();
-      fetchSections();
-      fetchStyles();
-    };
-    window.addEventListener('unit-changed', handleUnitChange);
-    return () => window.removeEventListener('unit-changed', handleUnitChange);
   }, [token]);
 
   // Fetch ONLY Active processes of Active styles for the selected Form section
@@ -890,7 +857,7 @@ export default function PieceRate({ token }) {
       setFormProcesses([]);
       return;
     }
-    fetch(`http://localhost:5000/api/processes?section_id=${sectionId}&status=Active&active_style_only=true`, {
+    fetch(`/api/processes?section_id=${sectionId}&status=Active&active_style_only=true`, {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -907,7 +874,7 @@ export default function PieceRate({ token }) {
       setFilterProcesses([]);
       return;
     }
-    fetch(`http://localhost:5000/api/processes?section_id=${filterSection}`, {
+    fetch(`/api/processes?section_id=${filterSection}`, {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -1019,7 +986,7 @@ export default function PieceRate({ token }) {
 
     setBulkRowStatus(prev => ({ ...prev, [id]: 'saving' }));
     try {
-      const res = await fetch('http://localhost:5000/api/piece-rates/bulk-update', {
+      const res = await fetch('/api/piece-rates/bulk-update', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -1088,7 +1055,7 @@ export default function PieceRate({ token }) {
 
     setBulkSavingAll(true);
     try {
-      const res = await fetch('http://localhost:5000/api/piece-rates/bulk-update', {
+      const res = await fetch('/api/piece-rates/bulk-update', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -1129,7 +1096,7 @@ export default function PieceRate({ token }) {
         effective_date: inlineDate || item.effective_date
       };
 
-      const res = await fetch(`http://localhost:5000/api/piece-rates/${item.id}`, {
+      const res = await fetch(`/api/piece-rates/${item.id}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -1205,7 +1172,7 @@ export default function PieceRate({ token }) {
 
     try {
       if (editingId !== null) {
-        const res = await fetch(`http://localhost:5000/api/piece-rates/${editingId}`, {
+        const res = await fetch(`/api/piece-rates/${editingId}`, {
           method: 'PUT',
           headers: {
             'Content-Type': 'application/json',
@@ -1219,7 +1186,7 @@ export default function PieceRate({ token }) {
         toast.success('পিস রেট সফলভাবে আপডেট করা হয়েছে!');
         setEditingId(null);
       } else {
-        const res = await fetch('http://localhost:5000/api/piece-rates', {
+        const res = await fetch('/api/piece-rates', {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1281,7 +1248,7 @@ export default function PieceRate({ token }) {
 
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি এই রেটটি ডিলিট করতে চান?')) {
-      fetch(`http://localhost:5000/api/piece-rates/${id}`, {
+      fetch(`/api/piece-rates/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })
@@ -1359,6 +1326,19 @@ export default function PieceRate({ token }) {
     return Array.from(uniqueMap.values());
   }, [formProcesses, sectionId, styleId, processId]);
 
+  rowHandlersRef.current = {
+    toggleSelectRate,
+    startInlineEdit,
+    handleBulkRateChange,
+    handleBulkRateBlur,
+    handleInlineSave,
+    cancelInlineEdit,
+    setInlineRate,
+    setInlineDate,
+    handleDelete,
+    bulkInputRefs
+  };
+
   return (
     <div className="space-y-4">
       {/* Top Tab Switcher: পিস রেট তালিকা vs ইনক্রিমেন্ট হিস্টোরি */}
@@ -1401,583 +1381,25 @@ export default function PieceRate({ token }) {
       </div>
 
       {activeTab === 'style-report' ? (
-        <div className="space-y-5">
-          {/* Style Report Selector Bar */}
-          <div className="relative z-30 bg-[#18223c]/75 backdrop-blur-md border border-white/6 rounded-2xl p-5 shadow-xl space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/6 pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-400 flex items-center justify-center">
-                  <BarChart3 size={16} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-100">স্টাইলভিত্তিক রেট ও ইনক্রিমেন্ট রিপোর্ট (Style Rate History)</h3>
-                  <p className="text-[11px] text-slate-400">যেকোনো স্টাইল সিলেক্ট করলে তার বর্তমান রেট এবং পিছনের সকল রেট বৃদ্ধি ক্রমানুযায়ী দেখতে পাবেন</p>
-                </div>
-              </div>
-              {(reportDepartmentId || reportSectionId || reportStyleId || reportProcessId || reportHasSearched) && (
-                <button
-                  type="button"
-                  onClick={handleResetStyleReport}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-300 text-xs font-semibold cursor-pointer"
-                >
-                  <RotateCcw size={12} />
-                  <span>ফিল্টার রিসেট</span>
-                </button>
-              )}
-            </div>
-
-            <form onSubmit={handleStyleReportSearch} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
-              {/* 1. Department */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">ডিপার্টমেন্ট (Department)</label>
-                <select
-                  value={reportDepartmentId}
-                  onChange={(e) => {
-                    setReportDepartmentId(e.target.value);
-                    setReportSectionId('');
-                    setReportProcessId('');
-                  }}
-                  className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-lg py-2 px-3 text-slate-100 text-xs focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="" className="bg-[#131b2e]">-- সকল ডিপার্টমেন্ট --</option>
-                  {departments.map(d => (
-                    <option key={d.id} value={d.id} className="bg-[#131b2e]">{d.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* 2. Section (Department-wise) */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">সেকশন (Section)</label>
-                <select
-                  value={reportSectionId}
-                  disabled={!reportDepartmentId}
-                  onChange={(e) => {
-                    setReportSectionId(e.target.value);
-                    setReportProcessId('');
-                  }}
-                  className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-lg py-2 px-3 text-slate-100 text-xs focus:outline-none focus:border-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <option value="" className="bg-[#131b2e]">
-                    {!reportDepartmentId ? '-- প্রথমে ডিপার্টমেন্ট --' : '-- সকল সেকশন --'}
-                  </option>
-                  {reportFilteredSections.map(s => (
-                    <option key={s.id} value={s.id} className="bg-[#131b2e]">{s.name}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* 3. Active Style */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                  একটিভ স্টাইল (Active Style) <span className="text-rose-400">*</span>
-                </label>
-                <SearchableSelect
-                  options={activeStyleOptions}
-                  value={reportStyleId}
-                  onChange={(val) => {
-                    setReportStyleId(val);
-                    setReportProcessId('');
-                  }}
-                  placeholder="একটিভ স্টাইল খুঁজুন..."
-                />
-              </div>
-
-              {/* 4. Process */}
-              <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">প্রসেস (Process)</label>
-                <select
-                  value={reportProcessId}
-                  disabled={!reportSectionId && !reportStyleId}
-                  onChange={(e) => setReportProcessId(e.target.value)}
-                  className="w-full bg-[#0b0f19]/60 border border-white/10 rounded-lg py-2 px-3 text-slate-100 text-xs focus:outline-none focus:border-emerald-500 disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <option value="" className="bg-[#131b2e]">
-                    {!reportSectionId && !reportStyleId ? '-- স্টাইল/সেকশন সিলেক্ট করুন --' : '-- সকল প্রসেস --'}
-                  </option>
-                  {reportProcesses.map(p => (
-                    <option key={p.id} value={p.id} className="bg-[#131b2e]">{p.process_name}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* 5. Search Button */}
-              <div className="flex items-center gap-2">
-                <button
-                  type="submit"
-                  disabled={loadingStyleReport || !reportStyleId}
-                  className="w-full inline-flex items-center justify-center gap-2 bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold py-2 px-4 rounded-xl shadow-md shadow-emerald-500/20 transition-all cursor-pointer text-xs"
-                >
-                  {loadingStyleReport ? (
-                    <Loader2 size={14} className="animate-spin" />
-                  ) : (
-                    <Search size={14} />
-                  )}
-                  <span>{loadingStyleReport ? 'লোড হচ্ছে...' : 'সার্চ করুন'}</span>
-                </button>
-              </div>
-            </form>
-          </div>
-
-          {!reportHasSearched ? (
-            <div className="bg-[#18223c]/50 border border-white/6 rounded-2xl py-14 text-center text-slate-400 text-xs space-y-2">
-              <BarChart3 size={28} className="mx-auto text-emerald-400/60" />
-              <div className="text-sm font-semibold text-slate-200">রিপোর্ট দেখতে ফিল্টার নির্বাচন করে 'সার্চ করুন' বাটনে ক্লিক করুন</div>
-              <div className="text-slate-500">একটিভ স্টাইল সিলেক্ট করে (ঐচ্ছিকভাবে ডিপার্টমেন্ট, সেকশন ও প্রসেস দিয়ে) সার্চ করলে বর্তমান রেট ও সকল রেট বৃদ্ধির হিস্টোরি দেখাবে</div>
-            </div>
-          ) : loadingStyleReport ? (
-            <div className="bg-[#18223c]/50 border border-white/6 rounded-2xl py-14 flex items-center justify-center gap-2 text-slate-300 text-xs">
-              <Loader2 size={18} className="animate-spin text-emerald-400" />
-              <span>স্টাইল রেট রিপোর্ট লোড হচ্ছে...</span>
-            </div>
-          ) : styleReportData && (
-            <div className="space-y-5">
-              {/* Style Info Summary Strip */}
-              <div className="bg-[#18223c]/80 border border-emerald-500/20 rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex items-center gap-3 flex-wrap">
-                  <span className="px-3 py-1 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 font-bold text-sm">
-                    {styleReportData.style.style_no}
-                  </span>
-                  <span className="text-xs text-slate-300">
-                    বায়ার: <strong className="text-slate-100">{styleReportData.style.buyer_name}</strong>
-                  </span>
-                  <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${styleReportData.style.status === 'Active'
-                    ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                    : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-                    }`}>
-                    {styleReportData.style.status}
-                  </span>
-                </div>
-                <div className="flex items-center gap-4 text-xs text-slate-300">
-                  <span>বর্তমান প্রসেস: <strong className="text-emerald-400">{styleReportData.currentRates.length}</strong> টি</span>
-                  <span>মোট ইনক্রিমেন্ট: <strong className="text-violet-400">{styleReportData.incrementTimeline.length}</strong> বার</span>
-                  <span>মোট রেট রেকর্ড: <strong className="text-sky-400">{styleReportData.rateHistory.length}</strong> টি</span>
-                </div>
-              </div>
-
-              {/* 1. Current Effective Rates */}
-              <div className="bg-[#18223c]/75 border border-white/6 rounded-2xl overflow-hidden shadow-xl">
-                <div className="px-5 py-3 bg-[#131b2e] border-b border-white/6 flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-emerald-400 uppercase tracking-wide">
-                    ১. বর্তমান কার্যকর রেট (Current Effective Rates)
-                  </h4>
-                  <span className="text-[11px] text-slate-400">{styleReportData.currentRates.length} টি প্রসেস</span>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="bg-[#0e1526] border-b border-white/6 text-slate-400">
-                        <th className="py-2 px-3">ক্রমিক</th>
-                        <th className="py-2 px-3">সেকশন</th>
-                        <th className="py-2 px-3">প্রসেস</th>
-                        <th className="py-2 px-3 text-right">বর্তমান রেট (BDT)</th>
-                        <th className="py-2 px-3">সর্বশেষ কার্যকর তারিখ</th>
-                        <th className="py-2 px-3 text-center">সক্রিয় ইনক্রিমেন্ট</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/6">
-                      {styleReportData.currentRates.length === 0 ? (
-                        <tr>
-                          <td colSpan="6" className="py-6 text-center text-slate-400">এই স্টাইলের কোনো পিস রেট পাওয়া যায়নি</td>
-                        </tr>
-                      ) : styleReportData.currentRates.map((cr, idx) => (
-                        <tr key={`${cr.section_id}-${cr.process_id}`} className="hover:bg-white/[0.02]">
-                          <td className="py-1.5 px-3 text-slate-400">{idx + 1}</td>
-                          <td className="py-1.5 px-3 font-semibold text-slate-200">{cr.section_name}</td>
-                          <td className="py-1.5 px-3 text-slate-200">{cr.process_name}</td>
-                          <td className="py-1.5 px-3 text-right font-bold text-emerald-400">{cr.current_rate.toFixed(2)}</td>
-                          <td className="py-1.5 px-3 text-slate-300">{formatDate(cr.effective_date)}</td>
-                          <td className="py-1.5 px-3 text-center">
-                            {cr.active_increments > 0 ? (
-                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/15 text-violet-300 border border-violet-500/30">
-                                {cr.active_increments} বার
-                              </span>
-                            ) : (
-                              <span className="text-slate-500">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* 2. Chronological Increment Timeline */}
-              <div className="bg-[#18223c]/75 border border-violet-500/20 rounded-2xl overflow-hidden shadow-xl">
-                <div className="px-5 py-3 bg-[#131b2e] border-b border-white/6 flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-violet-400 uppercase tracking-wide">
-                    ২. ইনক্রিমেন্ট হিস্টোরি — ক্রমানুযায়ী (Increment Timeline)
-                  </h4>
-                  <span className="text-[11px] text-slate-400">{styleReportData.incrementTimeline.length} টি রেকর্ড</span>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead>
-                      <tr className="bg-[#0e1526] border-b border-white/6 text-slate-400">
-                        <th className="py-2 px-3">ক্রমিক</th>
-                        <th className="py-2 px-3">ব্যাচ</th>
-                        <th className="py-2 px-3">সেকশন</th>
-                        <th className="py-2 px-3">প্রসেস</th>
-                        <th className="py-2 px-3">কার্যকর তারিখ</th>
-                        <th className="py-2 px-3 text-right">পূর্বের রেট</th>
-                        <th className="py-2 px-3 text-right">নতুন রেট</th>
-                        <th className="py-2 px-3 text-right">বৃদ্ধি</th>
-                        <th className="py-2 px-3 text-center">ইনক্রিমেন্ট</th>
-                        <th className="py-2 px-3 text-center">অবস্থা</th>
-                        <th className="py-2 px-3">নোট</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/6">
-                      {styleReportData.incrementTimeline.length === 0 ? (
-                        <tr>
-                          <td colSpan="11" className="py-6 text-center text-slate-400">এই স্টাইলে এখনো কোনো রেট ইনক্রিমেন্ট করা হয়নি</td>
-                        </tr>
-                      ) : styleReportData.incrementTimeline.map((inc, idx) => (
-                        <tr key={inc.id} className={`hover:bg-white/[0.02] ${inc.status === 'Reverted' ? 'opacity-60' : ''}`}>
-                          <td className="py-1.5 px-3 text-slate-400">{idx + 1}</td>
-                          <td className="py-1.5 px-3 font-bold text-violet-400">#{inc.batch_id}</td>
-                          <td className="py-1.5 px-3 font-semibold text-slate-200">{inc.section_name}</td>
-                          <td className="py-1.5 px-3 text-slate-200">{inc.process_name}</td>
-                          <td className="py-1.5 px-3 text-slate-300">{formatDate(inc.effective_date)}</td>
-                          <td className="py-1.5 px-3 text-right text-slate-300">{inc.old_rate.toFixed(2)}</td>
-                          <td className="py-1.5 px-3 text-right font-bold text-emerald-400">{inc.new_rate.toFixed(2)}</td>
-                          <td className="py-1.5 px-3 text-right font-semibold text-amber-400">
-                            {inc.diff_amount >= 0 ? '+' : ''}{inc.diff_amount.toFixed(2)}
-                          </td>
-                          <td className="py-1.5 px-3 text-center font-semibold text-sky-300">
-                            {inc.increment_value > 0 ? '+' : ''}{inc.increment_value}{inc.increment_type === 'PERCENT' ? '%' : ' ৳'}
-                          </td>
-                          <td className="py-1.5 px-3 text-center">
-                            <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${inc.status === 'Active'
-                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                              : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-                              }`}>
-                              {inc.status}
-                            </span>
-                          </td>
-                          <td className="py-1.5 px-3 text-slate-400 max-w-[160px] truncate" title={inc.note}>{inc.note || '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              {/* 3. All Chronological Piece Rate Records by Effective Date */}
-              <div className="bg-[#18223c]/75 border border-white/6 rounded-2xl overflow-hidden shadow-xl">
-                <div className="px-5 py-3 bg-[#131b2e] border-b border-white/6 flex items-center justify-between">
-                  <h4 className="text-xs font-bold text-sky-400 uppercase tracking-wide">
-                    ৩. সকল তারিখভিত্তিক রেট তালিকা — ক্রমানুযায়ী (All Effective Date Rates)
-                  </h4>
-                  <span className="text-[11px] text-slate-400">{styleReportData.rateHistory.length} টি রেকর্ড</span>
-                </div>
-                <div className="overflow-x-auto max-h-[380px] overflow-y-auto">
-                  <table className="w-full border-collapse text-left text-xs">
-                    <thead className="sticky top-0 bg-[#0e1526] z-10">
-                      <tr className="border-b border-white/6 text-slate-400">
-                        <th className="py-2 px-3">ক্রমিক</th>
-                        <th className="py-2 px-3">সেকশন</th>
-                        <th className="py-2 px-3">প্রসেস</th>
-                        <th className="py-2 px-3">কার্যকর তারিখ</th>
-                        <th className="py-2 px-3 text-right">আগের তারিখ রেট</th>
-                        <th className="py-2 px-3 text-right">রেট (BDT)</th>
-                        <th className="py-2 px-3 text-right">পরিবর্তন</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/6">
-                      {styleReportData.rateHistory.length === 0 ? (
-                        <tr>
-                          <td colSpan="7" className="py-6 text-center text-slate-400">কোনো রেট রেকর্ড পাওয়া যায়নি</td>
-                        </tr>
-                      ) : styleReportData.rateHistory.map((rh, idx) => (
-                        <tr key={rh.id} className="hover:bg-white/[0.02]">
-                          <td className="py-1.5 px-3 text-slate-400">{idx + 1}</td>
-                          <td className="py-1.5 px-3 font-semibold text-slate-200">{rh.section_name}</td>
-                          <td className="py-1.5 px-3 text-slate-200">{rh.process_name}</td>
-                          <td className="py-1.5 px-3 text-slate-300 font-medium">{formatDate(rh.effective_date)}</td>
-                          <td className="py-1.5 px-3 text-right text-slate-400">
-                            {rh.prev_rate !== null ? rh.prev_rate.toFixed(2) : '—'}
-                          </td>
-                          <td className="py-1.5 px-3 text-right font-bold text-emerald-400">{rh.rate.toFixed(2)}</td>
-                          <td className="py-1.5 px-3 text-right font-semibold">
-                            {rh.diff === null ? (
-                              <span className="text-slate-500 text-[10px]">প্রাথমিক</span>
-                            ) : rh.diff > 0 ? (
-                              <span className="text-amber-400">+{rh.diff.toFixed(2)}</span>
-                            ) : rh.diff < 0 ? (
-                              <span className="text-rose-400">{rh.diff.toFixed(2)}</span>
-                            ) : (
-                              <span className="text-slate-500">0.00</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        <StyleRateReportTab
+          token={token}
+          departments={departments}
+          sections={sections}
+          styles={styles}
+          formatDate={formatDate}
+          SearchableSelect={SearchableSelect}
+        />
       ) : activeTab === 'history' ? (
-        <div className="space-y-5">
-          {/* Increment History Batches Table */}
-          <div className="bg-[#18223c]/75 backdrop-blur-md border border-white/6 rounded-2xl overflow-hidden shadow-xl">
-            <div className="px-5 py-3.5 border-b border-white/6 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-8 h-8 rounded-xl bg-violet-500/15 border border-violet-500/25 text-violet-400 flex items-center justify-center">
-                  <History size={16} />
-                </div>
-                <div>
-                  <h3 className="text-sm font-bold text-slate-100">রেট ইনক্রিমেন্ট হিস্টোরি (Increment Batches)</h3>
-                  <p className="text-[11px] text-slate-400">যেকোনো ব্যাচ বা নির্দিষ্ট স্টাইল+প্রসেস বাদ (Revert) করলে পুরোনো রেট ফিরে আসবে</p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 flex-wrap">
-                <select
-                  value={incSectionFilter}
-                  onChange={(e) => setIncSectionFilter(e.target.value)}
-                  className="bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
-                >
-                  <option value="All" className="bg-[#131b2e]">সকল সেকশন</option>
-                  {sections.map(s => (
-                    <option key={s.id} value={s.id} className="bg-[#131b2e]">{s.name}</option>
-                  ))}
-                </select>
-                <select
-                  value={incStatusFilter}
-                  onChange={(e) => setIncStatusFilter(e.target.value)}
-                  className="bg-[#0b0f19]/70 border border-white/10 rounded-xl px-2.5 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-violet-500"
-                >
-                  <option value="All" className="bg-[#131b2e]">সকল স্ট্যাটাস</option>
-                  <option value="Active" className="bg-[#131b2e]">Active</option>
-                  <option value="Partial" className="bg-[#131b2e]">Partial</option>
-                  <option value="Reverted" className="bg-[#131b2e]">Reverted</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => fetchIncBatches(incSectionFilter, incStatusFilter)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 text-xs font-semibold cursor-pointer"
-                >
-                  <RotateCcw size={12} className={loadingIncBatches ? 'animate-spin' : ''} />
-                  <span>রিফ্রেশ</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left text-xs">
-                <thead>
-                  <tr className="bg-[#131b2e] border-b border-white/6 text-slate-300">
-                    <th className="py-2.5 px-3 font-semibold">ব্যাচ</th>
-                    <th className="py-2.5 px-3 font-semibold">সেকশন</th>
-                    <th className="py-2.5 px-3 font-semibold">টার্গেট তারিখ</th>
-                    <th className="py-2.5 px-3 font-semibold">ইনক্রিমেন্ট</th>
-                    <th className="py-2.5 px-3 font-semibold text-center">আইটেম (Active / মোট)</th>
-                    <th className="py-2.5 px-3 font-semibold">নোট</th>
-                    <th className="py-2.5 px-3 font-semibold">সময়</th>
-                    <th className="py-2.5 px-3 font-semibold text-center">অবস্থা</th>
-                    <th className="py-2.5 px-3 font-semibold text-center">অ্যাকশন</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-white/6">
-                  {loadingIncBatches ? (
-                    <tr>
-                      <td colSpan="9" className="py-10 text-center text-slate-400">হিস্টোরি লোড হচ্ছে...</td>
-                    </tr>
-                  ) : incBatches.length === 0 ? (
-                    <tr>
-                      <td colSpan="9" className="py-12 text-center text-slate-400">
-                        এখনো কোনো রেট ইনক্রিমেন্ট হিস্টোরি নেই। পিস রেট তালিকা থেকে ইনক্রিমেন্ট করুন।
-                      </td>
-                    </tr>
-                  ) : (
-                    incBatches.map(b => {
-                      const isSelected = activeIncBatch && activeIncBatch.id === b.id;
-                      return (
-                        <tr key={b.id} className={`hover:bg-white/[0.03] transition-colors ${isSelected ? 'bg-violet-500/10' : ''}`}>
-                          <td className="py-2 px-3 font-bold text-violet-400">#{b.id}</td>
-                          <td className="py-2 px-3 font-semibold text-slate-100">{b.section_name}</td>
-                          <td className="py-2 px-3 text-slate-300">
-                            {b.target_start_date ? formatDate(b.target_start_date) : '—'}
-                            {b.target_end_date && b.target_end_date !== b.target_start_date ? ` – ${formatDate(b.target_end_date)}` : ''}
-                          </td>
-                          <td className="py-2 px-3 font-bold text-emerald-400">
-                            {b.increment_value > 0 ? '+' : ''}{b.increment_value}{b.increment_type === 'PERCENT' ? '%' : ' ৳'}
-                          </td>
-                          <td className="py-2 px-3 text-center text-slate-200">
-                            <span className="font-bold text-sky-400">{b.active_items}</span> / {b.total_items}
-                          </td>
-                          <td className="py-2 px-3 text-slate-400 max-w-[180px] truncate" title={b.note}>{b.note || '—'}</td>
-                          <td className="py-2 px-3 text-slate-400 whitespace-nowrap">
-                            {b.processed_date ? formatDate(b.processed_date) : '—'}
-                          </td>
-                          <td className="py-2 px-3 text-center">
-                            <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${b.status === 'Active'
-                              ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                              : b.status === 'Partial'
-                                ? 'bg-amber-500/15 text-amber-400 border-amber-500/30'
-                                : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-                              }`}>
-                              {b.status}
-                            </span>
-                          </td>
-                          <td className="py-2 px-3">
-                            <div className="flex items-center justify-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => handleViewIncBatch(b.id)}
-                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-semibold cursor-pointer"
-                              >
-                                <Eye size={12} />
-                                <span>বিস্তারিত</span>
-                              </button>
-                              {b.status !== 'Reverted' && (
-                                <button
-                                  type="button"
-                                  disabled={revertingKey === `batch-${b.id}`}
-                                  onClick={() => handleRevertIncBatch(b)}
-                                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-semibold cursor-pointer disabled:opacity-50"
-                                  title="পুরো ব্যাচ বাদ দিয়ে পুরোনো রেট ফিরিয়ে আনুন"
-                                >
-                                  {revertingKey === `batch-${b.id}` ? <Loader2 size={12} className="animate-spin" /> : <Undo2 size={12} />}
-                                  <span>বাদ দিন</span>
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          {/* Selected Batch Item Details Panel */}
-          {(loadingIncDetail || activeIncBatch) && (
-            <div className="bg-[#18223c]/85 backdrop-blur-md border border-violet-500/25 rounded-2xl overflow-hidden shadow-2xl">
-              {loadingIncDetail ? (
-                <div className="py-10 flex items-center justify-center gap-2 text-slate-300 text-xs">
-                  <Loader2 size={16} className="animate-spin text-violet-400" />
-                  <span>ব্যাচ বিস্তারিত লোড হচ্ছে...</span>
-                </div>
-              ) : (
-                <>
-                  <div className="px-5 py-3 bg-[#131b2e] border-b border-white/6 flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex items-center gap-2.5 flex-wrap text-xs">
-                      <span className="font-bold text-violet-400 text-sm">ব্যাচ #{activeIncBatch.id} — বিস্তারিত স্টাইল ও প্রসেস</span>
-                      <span className="text-slate-400">| সেকশন: <strong className="text-slate-200">{activeIncBatch.section_name}</strong></span>
-                      <span className="text-slate-400">| ইনক্রিমেন্ট: <strong className="text-emerald-400">{activeIncBatch.increment_value > 0 ? '+' : ''}{activeIncBatch.increment_value}{activeIncBatch.increment_type === 'PERCENT' ? '%' : ' ৳'}</strong></span>
-                    </div>
-                    <div className="flex items-center gap-2.5 flex-wrap">
-                      <div className="relative">
-                        <Search size={13} className="text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="text"
-                          value={incDetailSearch}
-                          onChange={(e) => setIncDetailSearch(e.target.value)}
-                          placeholder="স্টাইল, বায়ার বা প্রসেস খুঁজুন..."
-                          className="bg-[#0b0f19]/80 border border-white/10 rounded-xl pl-8 pr-7 py-1.5 text-xs text-slate-100 placeholder-slate-500 focus:outline-none focus:border-violet-500 w-56 sm:w-64 transition-colors"
-                        />
-                        {incDetailSearch && (
-                          <button
-                            type="button"
-                            onClick={() => setIncDetailSearch('')}
-                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-rose-400 cursor-pointer"
-                            title="ক্লিয়ার করুন"
-                          >
-                            <X size={12} />
-                          </button>
-                        )}
-                      </div>
-                      <span className="text-[11px] text-slate-400 whitespace-nowrap">
-                        দেখানো হচ্ছে: <strong className="text-sky-400">{filteredIncDetailItems.length}</strong> / {(activeIncBatch.items || []).length}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setActiveIncBatch(null)}
-                        className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer"
-                        title="বন্ধ করুন"
-                      >
-                        <X size={14} />
-                      </button>
-                    </div>
-                  </div>
-                  <div className="overflow-x-auto max-h-[420px] overflow-y-auto">
-                    <table className="w-full border-collapse text-left text-xs">
-                      <thead className="sticky top-0 bg-[#131b2e] z-10">
-                        <tr className="border-b border-white/6 text-slate-300">
-                          <th className="py-2 px-3">ক্রমিক</th>
-                          <th className="py-2 px-3">সেকশন</th>
-                          <th className="py-2 px-3">বায়ার</th>
-                          <th className="py-2 px-3">স্টাইল</th>
-                          <th className="py-2 px-3">প্রসেস</th>
-                          <th className="py-2 px-3">কার্যকর তারিখ</th>
-                          <th className="py-2 px-3 text-right">পুরোনো রেট</th>
-                          <th className="py-2 px-3 text-right">নতুন রেট</th>
-                          <th className="py-2 px-3 text-right">পার্থক্য</th>
-                          <th className="py-2 px-3 text-center">অবস্থা</th>
-                          <th className="py-2 px-3 text-center">অ্যাকশন</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-white/6">
-                        {filteredIncDetailItems.length === 0 ? (
-                          <tr>
-                            <td colSpan="11" className="py-8 text-center text-slate-400">
-                              "{incDetailSearch}" দিয়ে কোনো স্টাইল বা প্রসেস পাওয়া যায়নি
-                            </td>
-                          </tr>
-                        ) : filteredIncDetailItems.map((it, idx) => (
-                          <tr key={it.id} className={`hover:bg-white/[0.02] ${it.status === 'Reverted' ? 'opacity-60' : ''}`}>
-                            <td className="py-1.5 px-3 text-slate-400">{idx + 1}</td>
-                            <td className="py-1.5 px-3 text-slate-200 font-semibold">{it.section_name}</td>
-                            <td className="py-1.5 px-3 text-slate-300">{it.buyer_name}</td>
-                            <td className="py-1.5 px-3 font-bold text-sky-400">{it.style_no}</td>
-                            <td className="py-1.5 px-3 text-slate-300">{it.process_name}</td>
-                            <td className="py-1.5 px-3 text-slate-400">{formatDate(it.effective_date)}</td>
-                            <td className="py-1.5 px-3 text-right text-slate-300">{it.old_rate.toFixed(2)}</td>
-                            <td className="py-1.5 px-3 text-right font-bold text-emerald-400">{it.new_rate.toFixed(2)}</td>
-                            <td className="py-1.5 px-3 text-right font-semibold text-amber-400">
-                              {it.diff_amount >= 0 ? '+' : ''}{it.diff_amount.toFixed(2)}
-                            </td>
-                            <td className="py-1.5 px-3 text-center">
-                              <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold border ${it.status === 'Active'
-                                ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/30'
-                                : 'bg-rose-500/15 text-rose-400 border-rose-500/30'
-                                }`}>
-                                {it.status}
-                              </span>
-                            </td>
-                            <td className="py-1.5 px-3 text-center">
-                              {it.status === 'Active' ? (
-                                <button
-                                  type="button"
-                                  disabled={revertingKey === `item-${it.id}`}
-                                  onClick={() => handleRevertIncItem(it)}
-                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 font-semibold cursor-pointer disabled:opacity-50"
-                                  title="শুধু এই স্টাইল+প্রসেসের ইনক্রিমেন্ট বাদ দিয়ে পুরোনো রেট ফিরিয়ে আনুন"
-                                >
-                                  {revertingKey === `item-${it.id}` ? <Loader2 size={11} className="animate-spin" /> : <Undo2 size={11} />}
-                                  <span>বাদ দিন</span>
-                                </button>
-                              ) : (
-                                <span className="text-[10px] text-slate-500">ফেরত দেওয়া হয়েছে</span>
-                              )}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-        </div>
+        <RateIncrementHistoryTab
+          token={token}
+          sections={sections}
+          formatDate={formatDate}
+          onReverted={() => {
+            if (hasSearched) {
+              fetchRates(filterStartDate, filterEndDate, filterSection, filterStyle, filterProcess, searchQuery, filterDepartment, page, pageSize);
+            }
+          }}
+        />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8 items-start">
           {/* Piece Rate Entry Form */}
@@ -2569,180 +1991,21 @@ export default function PieceRate({ token }) {
                         const isInlineEditing = inlineEditingId === item.id;
                         const isRowSelected = selectAllFiltered || selectedRatesMap.has(item.id);
                         return (
-                          <tr
+                          <PieceRateRow
                             key={item.id}
-                            className={`transition-colors ${isInlineEditing
-                              ? 'bg-sky-500/10 border-l-4 border-sky-400'
-                              : isRowSelected
-                                ? 'bg-violet-500/10'
-                                : 'hover:bg-white/2'
-                              }`}
-                          >
-                            <td className="py-1.5 px-2.5 text-center">
-                              <input
-                                type="checkbox"
-                                checked={isRowSelected}
-                                onChange={() => toggleSelectRate(item)}
-                                className="w-3.5 h-3.5 rounded accent-violet-500 cursor-pointer"
-                              />
-                            </td>
-                            <td className="py-1.5 px-3 text-slate-400">{((page - 1) * pageSize + index + 1).toLocaleString()}</td>
-                            <td className="py-1.5 px-3 font-semibold text-slate-200">{item.section_name || '—'}</td>
-                            <td className="py-1.5 px-3 text-slate-300">{item.buyer_name || '—'}</td>
-                            <td className="py-1.5 px-3">
-                              <span className="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-bold bg-sky-500/10 text-sky-400 border border-sky-500/20">
-                                {item.style_no || '—'}
-                              </span>
-                            </td>
-                            <td className="py-1.5 px-3 text-slate-300">{item.process_name || '—'}</td>
-
-                            {/* Rate Column: Bulk Edit Mode OR Single Inline Editable */}
-                            <td
-                              className="py-1.5 px-3 font-bold"
-                              onDoubleClick={() => {
-                                if (!bulkEditMode && !isInlineEditing) startInlineEdit(item);
-                              }}
-                              title={!bulkEditMode && !isInlineEditing ? 'ডাবল ক্লিক করে রেট এডিট করুন' : ''}
-                            >
-                              {bulkEditMode ? (
-                                <div className="flex items-center gap-1.5">
-                                  <input
-                                    ref={(el) => { bulkInputRefs.current[index] = el; }}
-                                    type="number"
-                                    step="0.01"
-                                    min="0"
-                                    value={bulkRates[item.id] !== undefined ? bulkRates[item.id] : String(item.rate ?? '')}
-                                    onChange={(e) => handleBulkRateChange(item.id, e.target.value)}
-                                    onFocus={(e) => e.target.select()}
-                                    onBlur={() => handleBulkRateBlur(item.id)}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter' || e.key === 'ArrowDown') {
-                                        e.preventDefault();
-                                        handleBulkRateBlur(item.id);
-                                        const nextInput = bulkInputRefs.current[index + 1];
-                                        if (nextInput) {
-                                          nextInput.focus();
-                                          nextInput.select();
-                                        }
-                                      } else if (e.key === 'ArrowUp') {
-                                        e.preventDefault();
-                                        handleBulkRateBlur(item.id);
-                                        const prevInput = bulkInputRefs.current[index - 1];
-                                        if (prevInput) {
-                                          prevInput.focus();
-                                          prevInput.select();
-                                        }
-                                      }
-                                    }}
-                                    className={`w-24 bg-[#0b0f19] border rounded-lg px-2 py-1 text-emerald-400 font-bold text-xs focus:outline-none focus:ring-1 focus:ring-sky-500 transition-colors ${bulkRowStatus[item.id] === 'error'
-                                      ? 'border-rose-500 text-rose-400'
-                                      : bulkRowStatus[item.id] === 'saved'
-                                        ? 'border-emerald-500/60'
-                                        : bulkRowStatus[item.id] === 'dirty'
-                                          ? 'border-amber-400/70'
-                                          : 'border-sky-500/40'
-                                      }`}
-                                    placeholder="0.00"
-                                  />
-                                  <span className="text-[11px] text-slate-400 font-medium">BDT</span>
-                                  {bulkRowStatus[item.id] === 'saving' && (
-                                    <Loader2 size={13} className="text-sky-400 animate-spin shrink-0" title="সেভ হচ্ছে..." />
-                                  )}
-                                  {bulkRowStatus[item.id] === 'saved' && (
-                                    <Check size={13} className="text-emerald-400 shrink-0" title="অটো সেভ হয়েছে" />
-                                  )}
-                                  {bulkRowStatus[item.id] === 'error' && (
-                                    <AlertCircle size={13} className="text-rose-400 shrink-0" title="সেভ ব্যর্থ" />
-                                  )}
-                                </div>
-                              ) : isInlineEditing ? (
-                                <div className="flex items-center gap-1.5">
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    value={inlineRate}
-                                    onChange={(e) => setInlineRate(e.target.value)}
-                                    onKeyDown={(e) => {
-                                      if (e.key === 'Enter') handleInlineSave(item);
-                                      if (e.key === 'Escape') cancelInlineEdit();
-                                    }}
-                                    autoFocus
-                                    className="w-24 bg-[#0b0f19] border border-sky-400 rounded-lg px-2.5 py-1 text-emerald-400 font-bold text-sm focus:outline-none focus:ring-2 focus:ring-sky-500 shadow-inner"
-                                    placeholder="0.00"
-                                  />
-                                  <span className="text-xs text-slate-400 font-medium">BDT</span>
-                                </div>
-                              ) : (
-                                <span className="text-emerald-400 font-bold">{Number(item.rate).toFixed(2)} BDT</span>
-                              )}
-                            </td>
-
-                            {/* Effective Date Column: Inline Editable */}
-                            <td className="py-1.5 px-3 text-slate-300">
-                              {isInlineEditing ? (
-                                <input
-                                  type="date"
-                                  value={inlineDate}
-                                  onChange={(e) => setInlineDate(e.target.value)}
-                                  style={{ colorScheme: 'dark' }}
-                                  className="bg-[#0b0f19] border border-white/20 rounded-lg px-2 py-1 text-slate-200 text-xs focus:outline-none focus:border-sky-400"
-                                />
-                              ) : (
-                                item.effective_date ? new Date(item.effective_date).toLocaleDateString('en-GB') : '—'
-                              )}
-                            </td>
-
-                            {/* Actions Column: Save/Cancel when editing, Edit/Delete when idle */}
-                            <td className="py-1.5 px-3">
-                              {isInlineEditing ? (
-                                <div className="flex items-center justify-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleInlineSave(item)}
-                                    disabled={inlineSaving}
-                                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-white rounded-lg text-xs font-semibold shadow-md shadow-emerald-500/20 transition-all cursor-pointer active:scale-95"
-                                    title="সংরক্ষণ করুন (Save)"
-                                  >
-                                    {inlineSaving ? (
-                                      <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                                    ) : (
-                                      <Check size={13} />
-                                    )}
-                                    <span>সেভ</span>
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={cancelInlineEdit}
-                                    disabled={inlineSaving}
-                                    className="inline-flex items-center gap-1 px-2 py-1 bg-slate-700/80 hover:bg-slate-700 text-slate-300 hover:text-white rounded-lg text-xs transition-all cursor-pointer"
-                                    title="বাতিল করুন (Cancel)"
-                                  >
-                                    <X size={13} />
-                                    <span>বাতিল</span>
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="flex gap-1.5 justify-center">
-                                  <button
-                                    type="button"
-                                    onClick={() => startInlineEdit(item)}
-                                    className="inline-flex items-center justify-center w-7 h-7 border border-sky-500/20 rounded-lg text-sky-400 hover:bg-sky-500/10 transition-colors cursor-pointer"
-                                    title="টেবিলে রেট এডিট করুন"
-                                  >
-                                    <Edit size={13} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleDelete(item.id)}
-                                    className="inline-flex items-center justify-center w-7 h-7 border border-red-500/10 rounded-lg text-red-400 hover:bg-red-500/5 transition-colors cursor-pointer"
-                                    title="ডিলিট করুন"
-                                  >
-                                    <Trash2 size={14} />
-                                  </button>
-                                </div>
-                              )}
-                            </td>
-                          </tr>
+                            item={item}
+                            index={index}
+                            serialNo={(page - 1) * pageSize + index + 1}
+                            isRowSelected={isRowSelected}
+                            bulkEditMode={bulkEditMode}
+                            bulkRateVal={bulkEditMode ? (bulkRates[item.id] !== undefined ? bulkRates[item.id] : String(item.rate ?? '')) : ''}
+                            bulkStatus={bulkEditMode ? bulkRowStatus[item.id] : undefined}
+                            isInlineEditing={isInlineEditing}
+                            inlineRate={isInlineEditing ? inlineRate : ''}
+                            inlineDate={isInlineEditing ? inlineDate : ''}
+                            inlineSaving={isInlineEditing ? inlineSaving : false}
+                            handlersRef={rowHandlersRef}
+                          />
                         );
                       })
                     )}

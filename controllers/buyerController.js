@@ -17,13 +17,13 @@ exports.create = async (req, res) => {
   try {
     const trimmedName = (name || '').trim();
 
-    // Check duplicate buyer name
-    const existingList = await prisma.buyer.findMany();
-    const isDuplicate = existingList.some(
-      b => b.name && b.name.trim().toLowerCase() === trimmedName.toLowerCase()
-    );
+    // Check duplicate buyer name (indexed findFirst)
+    const duplicate = await prisma.buyer.findFirst({
+      where: { name: trimmedName },
+      select: { id: true }
+    });
 
-    if (isDuplicate) {
+    if (duplicate) {
       return res.status(400).json({ 
         message: 'ডুপ্লিকেট এন্ট্রি সম্ভব নয়! এই বায়ারের নামটি ইতোমধ্যে বিদ্যমান রয়েছে।' 
       });
@@ -53,15 +53,13 @@ exports.update = async (req, res) => {
     const buyerId = parseInt(id);
     const trimmedName = (name || '').trim();
 
-    // Check duplicate buyer name excluding current record
-    const existingList = await prisma.buyer.findMany({
-      where: { NOT: { id: buyerId } }
+    // Check duplicate buyer name excluding current record (indexed findFirst)
+    const duplicate = await prisma.buyer.findFirst({
+      where: { name: trimmedName, NOT: { id: buyerId } },
+      select: { id: true }
     });
-    const isDuplicate = existingList.some(
-      b => b.name && b.name.trim().toLowerCase() === trimmedName.toLowerCase()
-    );
 
-    if (isDuplicate) {
+    if (duplicate) {
       return res.status(400).json({ 
         message: 'ডুপ্লিকেট এন্ট্রি সম্ভব নয়! এই বায়ারের নামটি ইতোমধ্যে বিদ্যমান রয়েছে।' 
       });

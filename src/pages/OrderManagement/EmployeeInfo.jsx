@@ -93,7 +93,7 @@ export default function EmployeeInfo({ token, user }) {
     setSearching(true);
     setSearchResult(null);
     try {
-      const res = await fetch(`http://localhost:5000/api/employees/external-search?card_no=${encodeURIComponent(searchCardNo.trim())}`, {
+      const res = await fetch(`/api/employees/external-search?card_no=${encodeURIComponent(searchCardNo.trim())}`, {
         headers: { 'Authorization': `Bearer ${token}` }
       });
       const data = await res.json();
@@ -140,7 +140,7 @@ export default function EmployeeInfo({ token, user }) {
   }, [token]);
 
   const fetchDepartments = () => {
-    fetch('http://localhost:5000/api/departments', {
+    fetch('/api/departments', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -149,7 +149,7 @@ export default function EmployeeInfo({ token, user }) {
   };
 
   const fetchSections = () => {
-    fetch('http://localhost:5000/api/sections', {
+    fetch('/api/sections', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -158,7 +158,7 @@ export default function EmployeeInfo({ token, user }) {
   };
 
   const fetchBlocks = () => {
-    fetch('http://localhost:5000/api/blocks', {
+    fetch('/api/blocks', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -187,7 +187,7 @@ export default function EmployeeInfo({ token, user }) {
     if (searchVal && searchVal.trim() !== '') params.append('search', searchVal.trim());
 
     const qs = params.toString();
-    const url = `http://localhost:5000/api/employees${qs ? `?${qs}` : ''}`;
+    const url = `/api/employees${qs ? `?${qs}` : ''}`;
 
     fetch(url, {
       headers: { 'Authorization': `Bearer ${token}` }
@@ -241,7 +241,7 @@ export default function EmployeeInfo({ token, user }) {
     };
 
     if (editingId !== null) {
-      fetch(`http://localhost:5000/api/employees/${editingId}`, {
+      fetch(`/api/employees/${editingId}`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
@@ -262,7 +262,7 @@ export default function EmployeeInfo({ token, user }) {
         })
         .catch(err => toast.error(err.message));
     } else {
-      fetch('http://localhost:5000/api/employees', {
+      fetch('/api/employees', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -323,7 +323,7 @@ export default function EmployeeInfo({ token, user }) {
 
   const handleDelete = (id) => {
     if (window.confirm('আপনি কি এই ইমপ্লয়ী রেকর্ডটি ডিলিট করতে চান?')) {
-      fetch(`http://localhost:5000/api/employees/${id}`, {
+      fetch(`/api/employees/${id}`, {
         method: 'DELETE',
         headers: { 'Authorization': `Bearer ${token}` }
       })

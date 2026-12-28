@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { Edit3, Plus, Trash2, Save, UserCheck, ChevronDown, X, AlertCircle, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
@@ -15,6 +15,7 @@ function SearchableSelect({
   const wrapperRef = useRef(null);
 
   useEffect(() => {
+    if (!isOpen) return;
     function handleClickOutside(event) {
       if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
         setIsOpen(false);
@@ -22,17 +23,26 @@ function SearchableSelect({
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+  }, [isOpen]);
 
-  const selectedOption = options.find((opt) => String(opt.id) === String(value));
+  const selectedOption = useMemo(
+    () => options.find((opt) => String(opt.id) === String(value)),
+    [options, value]
+  );
 
-  const filteredOptions = options.filter((opt) => {
+  const filteredOptions = useMemo(() => {
+    if (!isOpen) return [];
     const term = searchTerm.toLowerCase().trim();
-    if (!term) return true;
-    const labelMatch = opt.label && String(opt.label).toLowerCase().includes(term);
-    const subMatch = opt.sublabel && String(opt.sublabel).toLowerCase().includes(term);
-    return labelMatch || subMatch;
-  });
+    if (!term) return options;
+    return options.filter((opt) => {
+      const labelMatch = opt.label && String(opt.label).toLowerCase().includes(term);
+      const subMatch = opt.sublabel && String(opt.sublabel).toLowerCase().includes(term);
+      return labelMatch || subMatch;
+    });
+  }, [options, searchTerm, isOpen]);
+
+  const MAX_VISIBLE = 80;
+  const visibleOptions = filteredOptions.slice(0, MAX_VISIBLE);
 
   return (
     <div className={`relative ${isOpen ? 'z-50' : 'z-10'}`} ref={wrapperRef}>
@@ -76,27 +86,34 @@ function SearchableSelect({
 
       {isOpen && (
         <div className="absolute z-[9999] left-0 right-0 mt-1 max-h-60 overflow-y-auto bg-[#0f172a] border border-white/10 rounded-xl shadow-2xl backdrop-blur-xl py-1 divide-y divide-white/5">
-          {filteredOptions.length > 0 ? (
-            filteredOptions.map((opt) => {
-              const isSelected = String(opt.id) === String(value);
-              return (
-                <div
-                  key={opt.id}
-                  onClick={() => {
-                    onChange(opt.id);
-                    setIsOpen(false);
-                    setSearchTerm('');
-                  }}
-                  className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-200 transition-colors flex items-center justify-between ${isSelected ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-200'
-                    }`}
-                >
-                  <span className="truncate">{opt.label}</span>
-                  {opt.sublabel && (
-                    <span className="text-[10px] text-slate-400 ml-2 shrink-0">{opt.sublabel}</span>
-                  )}
+          {visibleOptions.length > 0 ? (
+            <>
+              {visibleOptions.map((opt) => {
+                const isSelected = String(opt.id) === String(value);
+                return (
+                  <div
+                    key={opt.id}
+                    onClick={() => {
+                      onChange(opt.id);
+                      setIsOpen(false);
+                      setSearchTerm('');
+                    }}
+                    className={`px-3 py-2 text-xs cursor-pointer hover:bg-sky-500/20 hover:text-sky-200 transition-colors flex items-center justify-between ${isSelected ? 'bg-sky-500/20 text-sky-300 font-bold' : 'text-slate-200'
+                      }`}
+                  >
+                    <span className="truncate">{opt.label}</span>
+                    {opt.sublabel && (
+                      <span className="text-[10px] text-slate-400 ml-2 shrink-0">{opt.sublabel}</span>
+                    )}
+                  </div>
+                );
+              })}
+              {filteredOptions.length > MAX_VISIBLE && (
+                <div className="px-3 py-2 text-[11px] text-amber-400/90 text-center bg-amber-500/5">
+                  আরও {(filteredOptions.length - MAX_VISIBLE).toLocaleString()} টি আইটেম আছে — টাইপ করে খুঁজুন
                 </div>
-              );
-            })
+              )}
+            </>
           ) : (
             <div className="px-3 py-3 text-xs text-slate-500 text-center">
               কোনো ফলাফল পাওয়া যায়নি
@@ -153,7 +170,7 @@ export default function ProductionEntry({ token }) {
   }, [token]);
 
   const fetchDepartments = () => {
-    fetch('http://localhost:5000/api/departments', {
+    fetch('/api/departments', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -162,7 +179,7 @@ export default function ProductionEntry({ token }) {
   };
 
   const fetchSections = () => {
-    fetch('http://localhost:5000/api/sections', {
+    fetch('/api/sections', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -177,7 +194,7 @@ export default function ProductionEntry({ token }) {
       setStyles([]);
       return;
     }
-    fetch(`http://localhost:5000/api/processes?section_id=${secId}&status=Active&active_style_only=true`, {
+    fetch(`/api/processes?section_id=${secId}&status=Active&active_style_only=true`, {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -211,7 +228,7 @@ export default function ProductionEntry({ token }) {
       setEmployees([]);
       return;
     }
-    fetch(`http://localhost:5000/api/employees?section_id=${secId}&status=Active`, {
+    fetch(`/api/employees?section_id=${secId}&status=Active`, {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -412,7 +429,7 @@ export default function ProductionEntry({ token }) {
 
     try {
       const res = await fetch(
-        `http://localhost:5000/api/production/check-attendance?card_no=${encodeURIComponent(trimmedCard)}&work_date=${encodeURIComponent(productionDate)}`,
+        `/api/production/check-attendance?card_no=${encodeURIComponent(trimmedCard)}&work_date=${encodeURIComponent(productionDate)}`,
         { headers: { 'Authorization': `Bearer ${token}` } }
       );
       const data = await res.json();
@@ -521,7 +538,7 @@ export default function ProductionEntry({ token }) {
       }))
     };
 
-    fetch('http://localhost:5000/api/production', {
+    fetch('/api/production', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',

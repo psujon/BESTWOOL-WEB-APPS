@@ -10,7 +10,7 @@ export default function PendingProduction({ token }) {
 
   const fetchRequests = () => {
     setLoading(true);
-    fetch('http://localhost:5000/api/approvals/production/pending?status=Pending', {
+    fetch('/api/approvals/production/pending?status=Pending', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())
@@ -28,9 +28,6 @@ export default function PendingProduction({ token }) {
 
   useEffect(() => {
     fetchRequests();
-    const handleUnitChange = () => fetchRequests();
-    window.addEventListener('unit-changed', handleUnitChange);
-    return () => window.removeEventListener('unit-changed', handleUnitChange);
   }, [token]);
 
   const toggleSelect = (id) => {
@@ -51,7 +48,7 @@ export default function PendingProduction({ token }) {
     if (!window.confirm('আপনি কি এই প্রোডাকশন এন্ট্রিটি অনুমোদন করে প্রোডাকশন টেবিলে জমা করতে চান?')) return;
 
     setProcessing(true);
-    fetch(`http://localhost:5000/api/approvals/production/${id}/approve`, {
+    fetch(`/api/approvals/production/${id}/approve`, {
       method: 'PUT',
       headers: { 'Authorization': `Bearer ${token}` }
     })
@@ -72,7 +69,7 @@ export default function PendingProduction({ token }) {
     if (!window.confirm('আপনি কি এই প্রোডাকশন এন্ট্রিটি বাতিল করতে চান?')) return;
 
     setProcessing(true);
-    fetch(`http://localhost:5000/api/approvals/production/${id}/reject`, {
+    fetch(`/api/approvals/production/${id}/reject`, {
       method: 'PUT',
       headers: { 'Authorization': `Bearer ${token}` }
     })
@@ -94,7 +91,7 @@ export default function PendingProduction({ token }) {
     if (!window.confirm(`আপনি কি নির্বাচিত ${selectedIds.length} টি প্রোডাকশন এন্ট্রি একসাথে অনুমোদন করতে চান?`)) return;
 
     setProcessing(true);
-    fetch('http://localhost:5000/api/approvals/production/bulk-approve', {
+    fetch('/api/approvals/production/bulk-approve', {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -120,7 +117,7 @@ export default function PendingProduction({ token }) {
     if (!window.confirm(`আপনি কি নির্বাচিত ${selectedIds.length} টি প্রোডাকশন এন্ট্রি একসাথে বাতিল করতে চান?`)) return;
 
     setProcessing(true);
-    fetch('http://localhost:5000/api/approvals/production/bulk-reject', {
+    fetch('/api/approvals/production/bulk-reject', {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',

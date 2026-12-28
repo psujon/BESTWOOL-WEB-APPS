@@ -26,8 +26,8 @@ export default function User({ token }) {
     const headers = { 'Authorization': `Bearer ${token}` };
 
     Promise.all([
-      fetch('http://localhost:5000/api/users', { headers }).then(res => res.json()),
-      fetch('http://localhost:5000/api/units', { headers }).then(res => res.json())
+      fetch('/api/users', { headers }).then(res => res.json()),
+      fetch('/api/units', { headers }).then(res => res.json())
     ])
       .then(([usersData, unitsData]) => {
         setUsers(Array.isArray(usersData) ? usersData : []);
@@ -57,7 +57,7 @@ export default function User({ token }) {
       unit_id: role === 'admin' ? null : (unitId ? parseInt(unitId) : null)
     };
 
-    fetch('http://localhost:5000/api/users', {
+    fetch('/api/users', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -85,7 +85,7 @@ export default function User({ token }) {
   };
 
   const handleRoleChange = (userId, newRole) => {
-    fetch(`http://localhost:5000/api/users/${userId}/role`, {
+    fetch(`/api/users/${userId}/role`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -118,7 +118,7 @@ export default function User({ token }) {
       return u;
     }));
 
-    fetch(`http://localhost:5000/api/users/${userId}/unit`, {
+    fetch(`/api/users/${userId}/unit`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -150,7 +150,7 @@ export default function User({ token }) {
     }
 
     setPassUpdating(true);
-    fetch(`http://localhost:5000/api/users/${selectedUserForPass.id}/password`, {
+    fetch(`/api/users/${selectedUserForPass.id}/password`, {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
