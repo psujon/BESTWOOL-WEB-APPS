@@ -1,6 +1,6 @@
-const puppeteer = require('puppeteer');
 const { prisma } = require('../db');
 const { buildXlsxBuffer } = require('../utils/xlsxBuilder');
+const { renderHtmlToPdfBuffer } = require('../utils/pdfBrowser');
 
 // Helper: Format Date to DD/MM/YYYY
 function formatDateDDMMYYYY(dateInput) {
@@ -39,10 +39,7 @@ async function calculateSalaryData({ section_id, block_id, card_no, start_date, 
     const empWhere = { card_no: trimmedCard };
     if (secId) empWhere.section_id = secId;
     if (unitId) {
-      empWhere.OR = [
-        { unit_id: unitId },
-        { section: { unit_id: unitId } }
-      ];
+      empWhere.unit_id = unitId;
     }
     matchedEmployee = await prisma.employee.findFirst({
       where: empWhere,
@@ -94,10 +91,7 @@ async function calculateSalaryData({ section_id, block_id, card_no, start_date, 
   }
 
   if (unitId) {
-    where.OR = [
-      { unit_id: unitId },
-      { section: { unit_id: unitId } }
-    ];
+    where.unit_id = unitId;
   }
 
   const [productions, pieceRates] = await Promise.all([
@@ -546,10 +540,7 @@ exports.getBatches = async (req, res) => {
   try {
     const where = {};
     if (req.unitId) {
-      where.OR = [
-        { unit_id: req.unitId },
-        { section: { unit_id: req.unitId } }
-      ];
+      where.unit_id = req.unitId;
     }
 
     const batches = await prisma.salaryBatch.findMany({
@@ -841,24 +832,18 @@ exports.generateBatchPdf = async (req, res) => {
       </html>
     `;
 
-    browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox', '--disable-setuid-sandbox'] });
-    const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'networkidle0' });
-    const uint8Pdf = await page.pdf({
+    const pdfBuffer = await renderHtmlToPdfBuffer(html, {
       format: 'A4',
       landscape: true,
       printBackground: true,
       margin: { top: '10mm', bottom: '12mm', left: '8mm', right: '8mm' }
     });
-    await browser.close();
 
-    const pdfBuffer = Buffer.from(uint8Pdf);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Content-Disposition', `inline; filename="SALARY_SHEET_BATCH_${batch.id}.pdf"`);
     res.end(pdfBuffer);
   } catch (err) {
-    if (browser) await browser.close();
     console.error('Error generating salary batch PDF:', err);
     res.status(500).json({ message: err.message });
   }
@@ -873,10 +858,7 @@ exports.generateSectionSummaryPdf = async (req, res) => {
 
     const where = {};
     if (req.unitId) {
-      where.OR = [
-        { unit_id: req.unitId },
-        { section: { unit_id: req.unitId } }
-      ];
+      where.unit_id = req.unitId;
     }
     if (start_date && end_date) {
       where.start_date = { gte: new Date(`${start_date}T00:00:00.000Z`) };
@@ -975,24 +957,18 @@ exports.generateSectionSummaryPdf = async (req, res) => {
       </html>
     `;
 
-    browser = await puppeteer.launch({ headless: 'new', args: ['--no-sandbox', '--disable-setuid-sandbox'] });
-    const page = await browser.newPage();
-    await page.setContent(html, { waitUntil: 'networkidle0' });
-    const uint8Pdf = await page.pdf({
+    const pdfBuffer = await renderHtmlToPdfBuffer(html, {
       format: 'A4',
       landscape: false,
       printBackground: true,
       margin: { top: '12mm', bottom: '12mm', left: '10mm', right: '10mm' }
     });
-    await browser.close();
 
-    const pdfBuffer = Buffer.from(uint8Pdf);
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Content-Disposition', `inline; filename="SECTION_SALARY_SUMMARY.pdf"`);
     res.end(pdfBuffer);
   } catch (err) {
-    if (browser) await browser.close();
     console.error('Error generating section salary summary PDF:', err);
     res.status(500).json({ message: err.message });
   }

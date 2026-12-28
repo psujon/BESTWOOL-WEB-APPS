@@ -151,7 +151,7 @@ export default function YarnChallan({ token }) {
   };
 
   const fetchStyles = () => {
-    fetch('http://localhost:5000/api/styles', {
+    fetch('http://localhost:5000/api/styles?status=Active', {
       headers: { 'Authorization': `Bearer ${token}` }
     })
       .then(res => res.json())

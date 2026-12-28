@@ -85,10 +85,7 @@ exports.getAll = async (req, res) => {
     }
 
     if (req.unitId) {
-      where.OR = [
-        { unit_id: req.unitId },
-        { section: { unit_id: req.unitId } }
-      ];
+      where.unit_id = req.unitId;
     }
 
     const [list, aggregate] = await Promise.all([
@@ -329,9 +326,80 @@ exports.delete = async (req, res) => {
   }
 };
 
+// Singleton MSSQL Connection Pool + 5-minute Attendance TTL Cache
+const mssql = require('mssql');
+let sharedMssqlPool = null;
+let sharedMssqlPoolPromise = null;
+const attendanceCache = new Map(); // key: `${cardNo}|${workDate}` -> { payload, expiresAt }
+const ATTENDANCE_CACHE_TTL_MS = 5 * 60 * 1000;
+
+async function getSharedMssqlPool() {
+  if (sharedMssqlPool && sharedMssqlPool.connected) {
+    return sharedMssqlPool;
+  }
+  if (sharedMssqlPoolPromise) {
+    return sharedMssqlPoolPromise;
+  }
+
+  const serverHost = process.env.MSSQL_SERVER || '10.10.2.2';
+  const serverPort = parseInt(process.env.MSSQL_PORT || '4368', 10);
+  const dbUser = process.env.MSSQL_USER || 'sa';
+  const dbPassword = process.env.MSSQL_PASSWORD !== undefined ? process.env.MSSQL_PASSWORD : '';
+  const dbName = process.env.MSSQL_DATABASE || 'garments_db';
+
+  const basePoolOpts = { max: 10, min: 0, idleTimeoutMillis: 300000 };
+
+  const configDirectPort = {
+    user: dbUser,
+    password: dbPassword,
+    server: serverHost,
+    port: serverPort,
+    database: dbName,
+    pool: basePoolOpts,
+    options: { encrypt: false, trustServerCertificate: true, enableArithAbort: true },
+    connectionTimeout: 10000,
+    requestTimeout: 15000
+  };
+
+  const configInstanceFallback = {
+    user: dbUser,
+    password: dbPassword,
+    server: serverHost,
+    database: dbName,
+    pool: basePoolOpts,
+    options: {
+      encrypt: false,
+      trustServerCertificate: true,
+      instanceName: process.env.MSSQL_INSTANCE || 'sql2012',
+      enableArithAbort: true
+    },
+    connectionTimeout: 10000,
+    requestTimeout: 15000
+  };
+
+  sharedMssqlPoolPromise = (async () => {
+    try {
+      const pool = await new mssql.ConnectionPool(configDirectPort).connect();
+      pool.on('error', () => { sharedMssqlPool = null; });
+      sharedMssqlPool = pool;
+      return pool;
+    } catch (directErr) {
+      console.warn(`MSSQL direct port ${serverPort} failed: ${directErr.message}. Trying instance fallback...`);
+      const pool = await new mssql.ConnectionPool(configInstanceFallback).connect();
+      pool.on('error', () => { sharedMssqlPool = null; });
+      sharedMssqlPool = pool;
+      return pool;
+    }
+  })()
+    .finally(() => {
+      sharedMssqlPoolPromise = null;
+    });
+
+  return sharedMssqlPoolPromise;
+}
+
 // Check employee attendance ('P' or 'LT') from external MSSQL server (10.10.2.2)
 exports.checkAttendance = async (req, res) => {
-  const sql = require('mssql');
   const { card_no, work_date } = req.query;
 
   if (!card_no || !String(card_no).trim() || !work_date || !String(work_date).trim()) {
@@ -340,42 +408,13 @@ exports.checkAttendance = async (req, res) => {
 
   const cardNo = String(card_no).trim();
   const workDate = String(work_date).trim();
+  const cacheKey = `${cardNo.toUpperCase()}|${workDate}`;
 
-  const serverHost = process.env.MSSQL_SERVER || '10.10.2.2';
-  const serverPort = parseInt(process.env.MSSQL_PORT || '4368');
-  const dbUser = process.env.MSSQL_USER || 'sa';
-  const dbPassword = process.env.MSSQL_PASSWORD !== undefined ? process.env.MSSQL_PASSWORD : '';
-  const dbName = process.env.MSSQL_DATABASE || 'garments_db';
-
-  const configDirectPort = {
-    user: dbUser,
-    password: dbPassword,
-    server: serverHost,
-    port: serverPort,
-    database: dbName,
-    options: {
-      encrypt: false,
-      trustServerCertificate: true,
-      enableArithAbort: true
-    },
-    connectionTimeout: 12000,
-    requestTimeout: 20000
-  };
-
-  const configInstanceFallback = {
-    user: dbUser,
-    password: dbPassword,
-    server: serverHost,
-    database: dbName,
-    options: {
-      encrypt: false,
-      trustServerCertificate: true,
-      instanceName: process.env.MSSQL_INSTANCE || 'sql2012',
-      enableArithAbort: true
-    },
-    connectionTimeout: 12000,
-    requestTimeout: 20000
-  };
+  // Fast path: return cached attendance result within 5-minute TTL
+  const cached = attendanceCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) {
+    return res.json(cached.payload);
+  }
 
   const querySql = `
     SELECT emp_Attendance.att_status
@@ -384,26 +423,24 @@ exports.checkAttendance = async (req, res) => {
     WHERE emp_basic.emp_id = @cardNo AND Work_date = @workDate
   `;
 
-  let pool = null;
-
   try {
-    let result = null;
+    let pool = await getSharedMssqlPool();
+    let result;
     try {
-      pool = await new sql.ConnectionPool(configDirectPort).connect();
       result = await pool.request()
-        .input('cardNo', sql.VarChar, cardNo)
-        .input('workDate', sql.VarChar, workDate)
+        .input('cardNo', mssql.VarChar, cardNo)
+        .input('workDate', mssql.VarChar, workDate)
         .query(querySql);
-    } catch (directErr) {
-      console.warn(`Attendance check direct port ${serverPort} failed: ${directErr.message}. Trying instance fallback...`);
-      if (pool) {
-        try { await pool.close(); } catch (_) {}
-        pool = null;
+    } catch (queryErr) {
+      // Retry once with fresh pool if connection went stale
+      if (sharedMssqlPool) {
+        try { await sharedMssqlPool.close(); } catch (_) {}
+        sharedMssqlPool = null;
       }
-      pool = await new sql.ConnectionPool(configInstanceFallback).connect();
+      pool = await getSharedMssqlPool();
       result = await pool.request()
-        .input('cardNo', sql.VarChar, cardNo)
-        .input('workDate', sql.VarChar, workDate)
+        .input('cardNo', mssql.VarChar, cardNo)
+        .input('workDate', mssql.VarChar, workDate)
         .query(querySql);
     }
 
@@ -416,7 +453,7 @@ exports.checkAttendance = async (req, res) => {
     const isPresent = Boolean(matchedPresentStatus);
     const primaryStatus = matchedPresentStatus || statuses[0] || null;
 
-    return res.json({
+    const payload = {
       present: isPresent,
       att_status: primaryStatus,
       card_no: cardNo,
@@ -424,19 +461,19 @@ exports.checkAttendance = async (req, res) => {
       message: isPresent
         ? `${workDate} তারিখে কার্ড নং (${cardNo}) উপস্থিত আছে (${primaryStatus})`
         : `${workDate} তারিখে কার্ড নং (${cardNo}) এর হাজিরা নাই!${primaryStatus ? ` (স্ট্যাটাস: ${primaryStatus})` : ''}`
-    });
+    };
+
+    // Evict oldest entries if cache grows large
+    if (attendanceCache.size > 5000) {
+      attendanceCache.clear();
+    }
+    attendanceCache.set(cacheKey, { payload, expiresAt: Date.now() + ATTENDANCE_CACHE_TTL_MS });
+
+    return res.json(payload);
   } catch (err) {
     console.error('Error checking MSSQL attendance:', err);
     return res.status(500).json({
       message: `হাজিরা ডাটাবেজ সার্ভারে (10.10.2.2) সংযোগ ব্যর্থ হয়েছে: ${err.message}`
     });
-  } finally {
-    if (pool) {
-      try {
-        await pool.close();
-      } catch (closeErr) {
-        console.error('Error closing MSSQL attendance pool:', closeErr);
-      }
-    }
   }
 };

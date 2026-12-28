@@ -21,12 +21,7 @@ exports.getAllActive = async (req, res) => {
     }
 
     if (effectiveUnitId) {
-      andConditions.push({
-        OR: [
-          { unit_id: effectiveUnitId },
-          { section: { unit_id: effectiveUnitId } }
-        ]
-      });
+      where.unit_id = effectiveUnitId;
     }
 
     if (section_id && section_id.trim() !== '') {

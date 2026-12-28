@@ -1,5 +1,5 @@
-const puppeteer = require('puppeteer');
 const { prisma } = require('../db');
+const { renderHtmlToPdfBuffer } = require('../utils/pdfBrowser');
 
 // Helper to get company profile or unit-specific branding
 async function getCompanyHeaderInfo(unitId) {
@@ -78,17 +78,7 @@ exports.getEmployeeReport = async (req, res) => {
     }
 
     if (req.unitId) {
-      const unitCondition = {
-        OR: [
-          { unit_id: req.unitId },
-          { section: { unit_id: req.unitId } }
-        ]
-      };
-      if (where.OR) {
-        where.AND = [unitCondition];
-      } else {
-        where.OR = unitCondition.OR;
-      }
+      where.unit_id = req.unitId;
     }
 
     const employees = await prisma.employee.findMany({
@@ -161,17 +151,7 @@ exports.generateEmployeePdf = async (req, res) => {
     }
 
     if (req.unitId) {
-      const unitCondition = {
-        OR: [
-          { unit_id: req.unitId },
-          { section: { unit_id: req.unitId } }
-        ]
-      };
-      if (where.OR) {
-        where.AND = [unitCondition];
-      } else {
-        where.OR = unitCondition.OR;
-      }
+      where.unit_id = req.unitId;
     }
 
     const employees = await prisma.employee.findMany({
@@ -286,30 +266,17 @@ exports.generateEmployeePdf = async (req, res) => {
       </html>
     `;
 
-    browser = await puppeteer.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox']
-    });
-
-    const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
-
-    const uint8Pdf = await page.pdf({
+    const pdfBuffer = await renderHtmlToPdfBuffer(htmlContent, {
       format: 'A4',
       printBackground: true,
       margin: { top: '12mm', right: '10mm', bottom: '12mm', left: '10mm' }
     });
-
-    await browser.close();
-
-    const pdfBuffer = Buffer.from(uint8Pdf);
 
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Content-Disposition', `inline; filename="${reportTitle.replace(/ /g, '_')}.pdf"`);
     res.end(pdfBuffer);
   } catch (err) {
-    if (browser) await browser.close();
     console.error('Puppeteer PDF generation error:', err);
     res.status(500).json({ message: err.message });
   }
@@ -344,17 +311,7 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
     }
 
     if (req.unitId) {
-      const unitCondition = {
-        OR: [
-          { unit_id: req.unitId },
-          { section: { unit_id: req.unitId } }
-        ]
-      };
-      if (where.OR) {
-        where.AND = [unitCondition];
-      } else {
-        where.OR = unitCondition.OR;
-      }
+      where.unit_id = req.unitId;
     }
 
     const list = await prisma.production.findMany({
@@ -680,15 +637,7 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
       </html>
     `;
 
-    browser = await puppeteer.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox']
-    });
-
-    const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: 'domcontentloaded' });
-
-    const uint8Pdf = await page.pdf({
+    const pdfBuffer = await renderHtmlToPdfBuffer(htmlContent, {
       format: 'A4',
       printBackground: true,
       displayHeaderFooter: true,
@@ -703,16 +652,11 @@ exports.generateMonthlyProductionPdf = async (req, res) => {
       margin: { top: '12mm', right: '12mm', bottom: '24mm', left: '12mm' }
     });
 
-    await browser.close();
-
-    const pdfBuffer = Buffer.from(uint8Pdf);
-
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Content-Disposition', `inline; filename="MONTHLY_PRODUCTION_SHEET.pdf"`);
     res.end(pdfBuffer);
   } catch (err) {
-    if (browser) await browser.close();
     console.error('Puppeteer Monthly Production PDF error:', err);
     res.status(500).json({ message: err.message });
   }
@@ -747,17 +691,7 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
     }
 
     if (req.unitId) {
-      const unitCondition = {
-        OR: [
-          { unit_id: req.unitId },
-          { section: { unit_id: req.unitId } }
-        ]
-      };
-      if (where.OR) {
-        where.AND = [unitCondition];
-      } else {
-        where.OR = unitCondition.OR;
-      }
+      where.unit_id = req.unitId;
     }
 
     const list = await prisma.production.findMany({
@@ -1149,15 +1083,7 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
       </html>
     `;
 
-    browser = await puppeteer.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox']
-    });
-
-    const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: 'domcontentloaded' });
-
-    const uint8Pdf = await page.pdf({
+    const pdfBuffer = await renderHtmlToPdfBuffer(htmlContent, {
       format: 'A4',
       printBackground: true,
       displayHeaderFooter: true,
@@ -1174,16 +1100,11 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
       margin: { top: '12mm', right: '12mm', bottom: '24mm', left: '12mm' }
     });
 
-    await browser.close();
-
-    const pdfBuffer = Buffer.from(uint8Pdf);
-
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Content-Disposition', `inline; filename="MONTHLY_PRODUCTION_WAGES_SHEET.pdf"`);
     res.end(pdfBuffer);
   } catch (err) {
-    if (browser) await browser.close();
     console.error('Puppeteer Monthly Wages PDF error:', err);
     res.status(500).json({ message: err.message });
   }
@@ -1218,14 +1139,8 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
     const boWhere = { section_id: parseInt(section_id) };
 
     if (req.unitId) {
-      const unitCondition = {
-        OR: [
-          { unit_id: req.unitId },
-          { section: { unit_id: req.unitId } }
-        ]
-      };
-      prodWhere.AND = [unitCondition];
-      prevProdWhere.AND = [unitCondition];
+      prodWhere.unit_id = req.unitId;
+      prevProdWhere.unit_id = req.unitId;
       boWhere.unit_id = req.unitId;
     }
 
@@ -1544,31 +1459,18 @@ exports.generateMonthlyProductionStatementPdf = async (req, res) => {
       </html>
     `;
 
-    browser = await puppeteer.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox']
-    });
-
-    const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
-
-    const uint8Pdf = await page.pdf({
+    const pdfBuffer = await renderHtmlToPdfBuffer(htmlContent, {
       format: 'A4',
       landscape: true,
       printBackground: true,
       margin: { top: '10mm', right: '10mm', bottom: '10mm', left: '10mm' }
     });
 
-    await browser.close();
-
-    const pdfBuffer = Buffer.from(uint8Pdf);
-
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Content-Disposition', `inline; filename="MONTHLY_PRODUCTION_STATEMENT.pdf"`);
     res.end(pdfBuffer);
   } catch (err) {
-    if (browser) await browser.close();
     console.error('Puppeteer Monthly Production Statement PDF error:', err);
     res.status(500).json({ message: err.message });
   }
@@ -1796,15 +1698,7 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
       </html>
     `;
 
-    browser = await puppeteer.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox']
-    });
-
-    const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: 'domcontentloaded' });
-
-    const uint8Pdf = await page.pdf({
+    const pdfBuffer = await renderHtmlToPdfBuffer(htmlContent, {
       format: 'A4',
       printBackground: true,
       displayHeaderFooter: true,
@@ -1821,16 +1715,11 @@ exports.generateMonthlyRateSheetPdf = async (req, res) => {
       margin: { top: '12mm', right: '10mm', bottom: '22mm', left: '10mm' }
     });
 
-    await browser.close();
-
-    const pdfBuffer = Buffer.from(uint8Pdf);
-
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Content-Disposition', `inline; filename="SECTION_PIECE_RATE_SHEET.pdf"`);
     res.end(pdfBuffer);
   } catch (err) {
-    if (browser) await browser.close();
     console.error('Puppeteer Piece Rate Sheet PDF error:', err);
     res.status(500).json({ message: err.message });
   }
@@ -2037,31 +1926,18 @@ exports.generateBuyerOrderPdf = async (req, res) => {
       </html>
     `;
 
-    browser = await puppeteer.launch({
-      headless: true,
-      args: ['--no-sandbox', '--disable-setuid-sandbox']
-    });
-
-    const page = await browser.newPage();
-    await page.setContent(htmlContent, { waitUntil: 'networkidle0' });
-
-    const uint8Pdf = await page.pdf({
+    const pdfBuffer = await renderHtmlToPdfBuffer(htmlContent, {
       format: 'A4',
       landscape: true,
       printBackground: true,
       margin: { top: '12mm', right: '10mm', bottom: '12mm', left: '10mm' }
     });
 
-    await browser.close();
-
-    const pdfBuffer = Buffer.from(uint8Pdf);
-
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Length', pdfBuffer.length);
     res.setHeader('Content-Disposition', `inline; filename="BUYER_ORDER_REPORT.pdf"`);
     res.end(pdfBuffer);
   } catch (err) {
-    if (browser) await browser.close();
     console.error('Puppeteer Buyer Order PDF error:', err);
     res.status(500).json({ message: err.message });
   }
@@ -2082,17 +1958,7 @@ exports.getProductionReport = async (req, res) => {
     }
 
     if (req.unitId) {
-      const unitCondition = {
-        OR: [
-          { unit_id: req.unitId },
-          { section: { unit_id: req.unitId } }
-        ]
-      };
-      if (where.OR) {
-        where.AND = [unitCondition];
-      } else {
-        where.OR = unitCondition.OR;
-      }
+      where.unit_id = req.unitId;
     }
 
     const list = await prisma.production.findMany({
