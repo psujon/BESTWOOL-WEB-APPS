@@ -413,7 +413,7 @@ export default function SalaryProcess({ token }) {
   const sheetTotals = filteredSheetItems.reduce(
     (acc, item) => ({
       pcs: acc.pcs + (Number(item.total_pcs) || 0),
-      wage: acc.wage + (Number(item.production_wage) || 0),
+      wage: acc.wage + Math.round(Number(item.production_wage) || 0),
       att: acc.att + (Number(item.attendance_bonus) || 0),
       prod: acc.prod + (Number(item.prod_bonus) || 0),
       ded: acc.ded + (Number(item.deduction) || 0),
@@ -838,7 +838,7 @@ export default function SalaryProcess({ token }) {
                                 {Number(item.total_pcs).toLocaleString()}
                               </td>
                               <td className="py-3.5 px-4 text-right font-bold text-amber-400 text-xs">
-                                {Number(item.production_wage).toFixed(2)}
+                                {Math.round(Number(item.production_wage) || 0).toLocaleString()}
                               </td>
                               <td className="py-3.5 px-4 text-right text-slate-300 text-xs">
                                 {Number(item.attendance_bonus).toFixed(2)}
@@ -941,7 +941,7 @@ export default function SalaryProcess({ token }) {
                           {sheetTotals.pcs.toLocaleString()}
                         </td>
                         <td className="py-3.5 px-4 text-right text-amber-400">
-                          {sheetTotals.wage.toFixed(2)}
+                          {Math.round(sheetTotals.wage).toLocaleString()}
                         </td>
                         <td className="py-3.5 px-4 text-right text-slate-200">
                           {sheetTotals.att.toFixed(2)}

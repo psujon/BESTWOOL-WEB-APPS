@@ -31,6 +31,7 @@ app.use('/api/buyers', require('./routes/buyers'));
 app.use('/api/styles', require('./routes/styles'));
 app.use('/api/processes', require('./routes/processes'));
 app.use('/api/piece-rates', require('./routes/pieceRates'));
+app.use('/api/rate-increments', require('./routes/rateIncrement'));
 app.use('/api/buyer-orders', require('./routes/buyerOrders'));
 app.use('/api/yarn-challans', require('./routes/yarnChallans'));
 app.use('/api/production', require('./routes/production'));

@@ -782,20 +782,40 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
     const pieceRates = sectionIds.length > 0
       ? await prisma.pieceRate.findMany({
         where: { section_id: { in: sectionIds } },
-        select: { section_id: true, style_id: true, process_id: true, rate: true, effective_date: true },
+        select: {
+          section_id: true,
+          style_id: true,
+          process_id: true,
+          rate: true,
+          effective_date: true,
+          style: { select: { style_no: true } },
+          process: { select: { process_name: true } }
+        },
         orderBy: [{ effective_date: 'desc' }, { id: 'desc' }]
       })
       : [];
 
+    const normKey = s => String(s || '').trim().toUpperCase();
     const endDateObj = endDate ? new Date(`${endDate}T23:59:59.999Z`) : new Date();
     const pieceRateMap = new Map();
     const fallbackRateMap = new Map();
+    const nameRateMap = new Map();
+    const nameFallbackRateMap = new Map();
     for (const r of pieceRates) {
       const prKey = `${r.section_id}-${r.style_id}-${r.process_id}`;
+      const nameKey = `${r.section_id}|${normKey(r.style?.style_no)}|${normKey(r.process?.process_name)}`;
       const rateVal = Number(r.rate) || 0;
-      if (!fallbackRateMap.has(prKey)) fallbackRateMap.set(prKey, rateVal);
-      if (!pieceRateMap.has(prKey) && r.effective_date <= endDateObj) {
+      if (!fallbackRateMap.has(prKey) || (fallbackRateMap.get(prKey) <= 0 && rateVal > 0)) {
+        fallbackRateMap.set(prKey, rateVal);
+      }
+      if ((!pieceRateMap.has(prKey) || (pieceRateMap.get(prKey) <= 0 && rateVal > 0)) && r.effective_date <= endDateObj) {
         pieceRateMap.set(prKey, rateVal);
+      }
+      if (!nameFallbackRateMap.has(nameKey) || (nameFallbackRateMap.get(nameKey) <= 0 && rateVal > 0)) {
+        nameFallbackRateMap.set(nameKey, rateVal);
+      }
+      if ((!nameRateMap.has(nameKey) || (nameRateMap.get(nameKey) <= 0 && rateVal > 0)) && r.effective_date <= endDateObj) {
+        nameRateMap.set(nameKey, rateVal);
       }
     }
 
@@ -827,9 +847,11 @@ exports.generateMonthlyWagesPdf = async (req, res) => {
       const worker = workerMap.get(empId);
       const key = `${item.style_id}-${item.process_id}`;
       const prKey = `${item.section_id}-${item.style_id}-${item.process_id}`;
-      const rate = pieceRateMap.has(prKey)
-        ? pieceRateMap.get(prKey)
-        : (fallbackRateMap.get(prKey) || 0);
+      const nameKey = `${item.section_id}|${normKey(item.style?.style_no)}|${normKey(item.process?.process_name)}`;
+      let rate = pieceRateMap.get(prKey) || 0;
+      if (rate <= 0) rate = nameRateMap.get(nameKey) || 0;
+      if (rate <= 0) rate = fallbackRateMap.get(prKey) || 0;
+      if (rate <= 0) rate = nameFallbackRateMap.get(nameKey) || 0;
 
       if (!worker.groupedWagesMap.has(key)) {
         worker.groupedWagesMap.set(key, {

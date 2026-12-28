@@ -102,6 +102,7 @@ model Style {
   yarnChallans       YarnChallan[]
   productions        Production[]
   pendingProductions PendingProduction[]
+  rateIncrementItems RateIncrementItem[]
 
   @@index([style_no])
   @@index([status])
@@ -144,6 +145,8 @@ model Section {
   employees          Employee[]
   blocks             Block[]
   salaryBatches      SalaryBatch[]
+  rateIncrementBatches RateIncrementBatch[]
+  rateIncrementItems   RateIncrementItem[]
 
   @@map("sections")
 }
@@ -167,6 +170,7 @@ model Process {
   yarnChallans       YarnChallan[]
   productions        Production[]
   pendingProductions PendingProduction[]
+  rateIncrementItems RateIncrementItem[]
 
   @@index([section_id, style_id])
   @@index([process_name])
@@ -208,6 +212,7 @@ model PieceRate {
   style          Style     @relation(fields: [style_id], references: [id], onDelete: Cascade)
   process        Process   @relation(fields: [process_id], references: [id], onDelete: Cascade)
   color          Color?    @relation(fields: [color_id], references: [id], onDelete: Cascade)
+  rateIncrementItems RateIncrementItem[]
 
   @@index([section_id, style_id, process_id, effective_date])
   @@index([effective_date])
@@ -302,6 +307,7 @@ model Unit {
   yarnChallans       YarnChallan[]
   blocks             Block[]
   salaryBatches      SalaryBatch[]
+  rateIncrementBatches RateIncrementBatch[]
 
   @@map("units")
 }
@@ -450,4 +456,54 @@ model SalaryItem {
   @@index([batch_id, employee_id])
   @@index([card_no])
   @@map("salary_items")
+}
+
+model RateIncrementBatch {
+  id                Int                 @id @default(autoincrement())
+  unit_id           Int?
+  section_id        Int?
+  target_start_date DateTime?           @db.Date
+  target_end_date   DateTime?           @db.Date
+  increment_type    String              @db.VarChar(20) // PERCENT | FIXED
+  increment_value   Decimal             @db.Decimal(10, 2)
+  rounding_mode     String              @default("TWO_DECIMAL") @db.VarChar(20) // TWO_DECIMAL | ROUND_INT
+  note              String?             @db.VarChar(255)
+  total_items       Int                 @default(0)
+  status            String              @default("Active") @db.VarChar(20) // Active | Partial | Reverted
+  processed_by      Int?
+  processed_date    DateTime?           @default(now())
+  reverted_by       Int?
+  reverted_date     DateTime?
+  unit              Unit?               @relation(fields: [unit_id], references: [id], onDelete: SetNull)
+  section           Section?            @relation(fields: [section_id], references: [id], onDelete: SetNull)
+  items             RateIncrementItem[]
+
+  @@index([section_id, processed_date])
+  @@index([status, processed_date])
+  @@map("rate_increment_batches")
+}
+
+model RateIncrementItem {
+  id             Int                @id @default(autoincrement())
+  batch_id       Int
+  piece_rate_id  Int?
+  section_id     Int
+  style_id       Int
+  process_id     Int
+  effective_date DateTime           @db.Date
+  old_rate       Decimal            @db.Decimal(10, 2)
+  new_rate       Decimal            @db.Decimal(10, 2)
+  diff_amount    Decimal            @db.Decimal(10, 2)
+  status         String             @default("Active") @db.VarChar(20) // Active | Reverted
+  reverted_at    DateTime?
+  batch          RateIncrementBatch @relation(fields: [batch_id], references: [id], onDelete: Cascade)
+  pieceRate      PieceRate?         @relation(fields: [piece_rate_id], references: [id], onDelete: SetNull)
+  section        Section            @relation(fields: [section_id], references: [id], onDelete: Cascade)
+  style          Style              @relation(fields: [style_id], references: [id], onDelete: Cascade)
+  process        Process            @relation(fields: [process_id], references: [id], onDelete: Cascade)
+
+  @@index([batch_id, status])
+  @@index([piece_rate_id, status])
+  @@index([section_id, style_id, process_id])
+  @@map("rate_increment_items")
 }

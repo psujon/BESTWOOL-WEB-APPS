@@ -1,5 +1,5 @@
 const puppeteer = require('puppeteer');
-const { prisma, getLocalDateTime } = require('../db');
+const { prisma } = require('../db');
 const { buildXlsxBuffer } = require('../utils/xlsxBuilder');
 
 // Helper: Format Date to DD/MM/YYYY
@@ -119,21 +119,35 @@ async function calculateSalaryData({ section_id, block_id, card_no, start_date, 
     }),
     prisma.pieceRate.findMany({
       where: { section_id: secId },
+      include: {
+        style: { select: { style_no: true } },
+        process: { select: { process_name: true } }
+      },
       orderBy: [{ effective_date: 'desc' }, { id: 'desc' }]
     })
   ]);
 
-  // Build effective rate map: prefer latest rate with effective_date <= endDateObj, else fallback to latest
+  // Build effective rate maps: match by (section + style + process) regardless of buyer
+  const normKey = s => String(s || '').trim().toUpperCase();
   const rateMap = new Map();
   const fallbackRateMap = new Map();
+  const nameRateMap = new Map();
+  const nameFallbackRateMap = new Map();
   for (const pr of pieceRates) {
     const key = `${pr.style_id}-${pr.process_id}`;
+    const nameKey = `${normKey(pr.style?.style_no)}|${normKey(pr.process?.process_name)}`;
     const rateVal = Number(pr.rate) || 0;
-    if (!fallbackRateMap.has(key)) {
+    if (!fallbackRateMap.has(key) || (fallbackRateMap.get(key) <= 0 && rateVal > 0)) {
       fallbackRateMap.set(key, rateVal);
     }
-    if (!rateMap.has(key) && pr.effective_date <= endDateObj) {
+    if ((!rateMap.has(key) || (rateMap.get(key) <= 0 && rateVal > 0)) && pr.effective_date <= endDateObj) {
       rateMap.set(key, rateVal);
+    }
+    if (!nameFallbackRateMap.has(nameKey) || (nameFallbackRateMap.get(nameKey) <= 0 && rateVal > 0)) {
+      nameFallbackRateMap.set(nameKey, rateVal);
+    }
+    if ((!nameRateMap.has(nameKey) || (nameRateMap.get(nameKey) <= 0 && rateVal > 0)) && pr.effective_date <= endDateObj) {
+      nameRateMap.set(nameKey, rateVal);
     }
   }
 
@@ -159,9 +173,11 @@ async function calculateSalaryData({ section_id, block_id, card_no, start_date, 
     empRec.total_pcs += qty;
 
     const detailKey = `${prod.style_id}-${prod.process_id}`;
-    const rate = rateMap.has(detailKey)
-      ? rateMap.get(detailKey)
-      : (fallbackRateMap.get(detailKey) || 0);
+    const nameKey = `${normKey(prod.style?.style_no)}|${normKey(prod.process?.process_name)}`;
+    let rate = rateMap.get(detailKey) || 0;
+    if (rate <= 0) rate = nameRateMap.get(nameKey) || 0;
+    if (rate <= 0) rate = fallbackRateMap.get(detailKey) || 0;
+    if (rate <= 0) rate = nameFallbackRateMap.get(nameKey) || 0;
 
     if (!empRec.detailsMap.has(detailKey)) {
       empRec.detailsMap.set(detailKey, {
@@ -189,7 +205,7 @@ async function calculateSalaryData({ section_id, block_id, card_no, start_date, 
         return a.process_name.localeCompare(b.process_name, undefined, { sensitivity: 'base' });
       });
 
-      const production_wage = Number(details.reduce((sum, d) => sum + d.amount, 0).toFixed(2));
+      const production_wage = Math.round(details.reduce((sum, d) => sum + d.amount, 0));
       const attendance_bonus = 0;
       const prod_bonus = 0;
       const deduction = 0;
@@ -383,7 +399,7 @@ exports.processSalary = async (req, res) => {
               total_pcs: updatedItems.reduce((s, x) => s + x.total_pcs, 0),
               total_salary: updatedItems.reduce((s, x) => s + Number(x.net_payment), 0),
               processed_by: req.user?.id || null,
-              processed_date: getLocalDateTime()
+              processed_date: new Date()
             }
           });
         } else {
@@ -433,7 +449,7 @@ exports.processSalary = async (req, res) => {
               total_pcs: calc.total_pcs,
               total_salary: newTotalSalary,
               processed_by: req.user?.id || null,
-              processed_date: getLocalDateTime()
+              processed_date: new Date()
             }
           });
         }
@@ -451,7 +467,7 @@ exports.processSalary = async (req, res) => {
             total_pcs: calc.total_pcs,
             total_salary: calc.total_salary,
             processed_by: req.user?.id || null,
-            processed_date: getLocalDateTime()
+            processed_date: new Date()
           }
         });
 
@@ -1008,11 +1024,11 @@ exports.generateBatchExcel = async (req, res) => {
       .map(i => ({
         ...i,
         total_pcs: Number(i.total_pcs) || 0,
-        production_wage: Number(i.production_wage) || 0,
+        production_wage: Math.round(Number(i.production_wage) || 0),
         attendance_bonus: Number(i.attendance_bonus) || 0,
         prod_bonus: Number(i.prod_bonus) || 0,
         deduction: Number(i.deduction) || 0,
-        net_payment: Number(i.net_payment) || 0,
+        net_payment: Math.round(Number(i.net_payment) || 0),
         details: i.details_json ? JSON.parse(i.details_json) : []
       }))
       .sort((a, b) => a.card_no.localeCompare(b.card_no, undefined, { numeric: true, sensitivity: 'base' }));
